@@ -1,0 +1,22 @@
+# Web API
+fastapi>=0.115
+uvicorn[standard]>=0.32
+
+# Config
+pydantic-settings>=2.6
+
+# Models (Hugging Face): embeddings via huggingface_hub, LLM via OpenAI-compatible router
+huggingface_hub>=0.30
+numpy>=2.0            # required by huggingface_hub feature_extraction (embeddings)
+openai>=1.60
+
+# Vector DB
+pinecone>=6.0
+
+# Document loaders
+pypdf>=5.0
+python-docx>=1.1
+pyyaml>=6.0           # Markdown front matter (doc_id, classification, tags...)
+
+# Tests
+pytest>=8.3

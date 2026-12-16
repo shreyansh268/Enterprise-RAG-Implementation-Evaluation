@@ -47,7 +47,7 @@ class Settings(BaseSettings):
 
     # Retrieval
     top_k: int = 5
-    min_score: float = 0.35
+    min_score: float = 0.50
 
     # Paths
     docs_dir: Path = REPO_ROOT / "data" / "docs"

@@ -41,6 +41,16 @@ python -m scripts.ingest         # load → chunk → embed → Pinecone, with v
 | `python -m scripts.ingest --query "Who handles POSH complaints?"` | Your own question for the similarity demo |
 | `python -m scripts.ingest --quiet` | Minimal output |
 
+### Ask questions from the terminal
+| Command | What it does |
+|---|---|
+| `python -m scripts.ask "How many leave days does an intern get?"` | Shows retrieve → prompt → streamed answer → citations |
+| `python -m scripts.ask` | Interactive mode |
+| `python -m scripts.ask "..." --full-prompt` | Print the complete prompt sent to the LLM |
+| `python -m scripts.ask "..." --top-k 3 --min-score 0.6` | Experiment with retrieval settings |
+| `python -m scripts.ask "..." --exclude-confidential` | Metadata filter: skip confidential docs |
+| `python -m scripts.ask "..." --quiet` | Answer only |
+
 ### Tests
 ```bash
 python -m pytest            # from backend/

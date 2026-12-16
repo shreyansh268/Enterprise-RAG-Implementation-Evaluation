@@ -27,6 +27,23 @@ python -m venv .venv
 .venv/Scripts/activate          # Windows (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
 python -m scripts.smoke_test    # checks HF embeddings, LLM and Pinecone
+
+# 3. Ingest documents (put them in data/docs/ first)
+python -m scripts.ingest         # load → chunk → embed → Pinecone, with visual explanation
+```
+
+### Ingest options
+| Command | What it does |
+|---|---|
+| `python -m scripts.ingest` | Full run with step-by-step visualisation |
+| `python -m scripts.ingest --dry-run` | Load, chunk and embed only; nothing is written to Pinecone |
+| `python -m scripts.ingest --reset` | Wipe the namespace first (use after changing chunking or the model) |
+| `python -m scripts.ingest --query "Who handles POSH complaints?"` | Your own question for the similarity demo |
+| `python -m scripts.ingest --quiet` | Minimal output |
+
+### Tests
+```bash
+python -m pytest            # from backend/
 ```
 
 _(More sections are added as the build progresses.)_

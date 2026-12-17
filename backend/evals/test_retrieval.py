@@ -12,7 +12,7 @@ import os
 import pytest
 
 from evals.dataset import load_cases
-from evals.metrics import doc_ids, first_relevant_rank, hit_at_k
+from evals.metrics import doc_ids, first_relevant_rank, hit_at_k, reciprocal_rank
 
 pytestmark = pytest.mark.eval
 
@@ -46,4 +46,31 @@ def test_hit_at_k(case, retrieve, l2_rows):
         f"  question: {case.question}\n"
         f"  top-{K}:   {ranked[:K]}\n"
         f"  first relevant rank: {rank}"
+    )
+
+
+# Baseline (first run) MRR@5 = 0.849. One case slipping rank 1 -> 2 costs 0.5/21 = 0.024,
+# so 0.80 tolerates ~2 such slips before failing. Re-baseline after deliberate changes.
+MRR_THRESHOLD = 0.80
+
+
+def test_mrr(retrieve):
+    """Mean reciprocal rank over ALL cases: one aggregate test, not one per case.
+
+    Computed independently from test_hit_at_k (no shared state), so `-k mrr` works on its own.
+    retrieve() is cached, so questions already searched cost no extra API calls.
+    """
+    rrs = {}
+    for case in RETRIEVAL_CASES:
+        ranked = doc_ids(retrieve(case.question))
+        rrs[case.id] = reciprocal_rank(ranked, case.expected_doc_ids, k=K)
+
+    mrr = sum(rrs.values()) / len(rrs)
+    worst = sorted(rrs.items(), key=lambda kv: kv[1])[:5]
+    print(f"\nMRR@{K}: {mrr:.3f}  (threshold {MRR_THRESHOLD})")
+    print("worst:", ", ".join(f"{cid}={rr:.2f}" for cid, rr in worst))
+
+    assert mrr >= MRR_THRESHOLD, (
+        f"MRR@{K} {mrr:.3f} < {MRR_THRESHOLD}. Worst cases (id, RR): "
+        + ", ".join(f"{cid}={rr:.2f}" for cid, rr in worst)
     )

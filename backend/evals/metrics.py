@@ -33,3 +33,14 @@ def hit_at_k(ranked_doc_ids: Sequence[str], expected: Iterable[str], k: int) -> 
     """True if at least one of the top-k chunks comes from an expected doc."""
     rank = first_relevant_rank(ranked_doc_ids, expected)
     return rank is not None and rank <= k
+
+
+def reciprocal_rank(ranked_doc_ids: Sequence[str], expected: Iterable[str], k: int | None = None) -> float:
+    """1/rank of the first relevant chunk; 0.0 if none (or if it's beyond k).
+
+    rank 1 -> 1.0, rank 2 -> 0.5, rank 3 -> 0.33 ...  Averaged over cases = MRR.
+    """
+    rank = first_relevant_rank(ranked_doc_ids, expected)
+    if rank is None or (k is not None and rank > k):
+        return 0.0
+    return 1.0 / rank

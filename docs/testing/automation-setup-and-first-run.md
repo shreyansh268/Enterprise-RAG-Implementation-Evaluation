@@ -10,7 +10,7 @@ Where this fits ([test-strategy.md](test-strategy.md), path to automation):
 | Layer | Checks | Status |
 |---|---|---|
 | L1 | Unit tests (chunker, prompt, metrics) | ✅ `pytest` |
-| **L2** | **Retrieval: hit@k, MRR, recall** | **🟡 hit@k done** |
+| **L2** | **Retrieval: hit@k, MRR, recall** | **🟡 hit@k + MRR done** |
 | L3 | Rules: refusal string, must/must-not contain, citations | later |
 | L4 | LLM judge (RAGAS) | later |
 
@@ -67,9 +67,9 @@ backend/
 ├─ pytest.ini
 ├─ evals/                       live evaluation suite (opt-in)
 │  ├─ dataset.py                CSV -> Case objects  (EVAL_CASES env var overrides the path)
-│  ├─ metrics.py                pure metric functions: first_relevant_rank, hit_at_k
+│  ├─ metrics.py                pure metric functions: first_relevant_rank, hit_at_k, reciprocal_rank
 │  ├─ conftest.py               fixtures + end-of-run report table
-│  └─ test_retrieval.py         test_hit_at_k, parametrised: one test per case
+│  └─ test_retrieval.py         test_hit_at_k (one per case) + test_mrr (one aggregate)
 └─ tests/
    └─ test_eval_metrics.py      unit tests for the metrics themselves (offline)
 ```
@@ -186,8 +186,100 @@ information is still close, which is why the LLM answered these correctly at k=5
 
 ---
 
-## 5. Next tests (L2 backlog)
-- [ ] **MRR** (mean reciprocal rank): average of 1/rank. Sensitive to rank changes, with a threshold gate.
+## 5. MRR: mean reciprocal rank
+
+### Concept
+hit@k only says yes or no. **Reciprocal rank (RR)** gives credit by position:
+
+| First relevant doc at rank | 1 | 2 | 3 | 5 | not in top k |
+|---|---|---|---|---|---|
+| **RR = 1/rank** | 1.0 | 0.5 | 0.33 | 0.2 | 0 |
+
+**MRR** = the average RR over all cases, from 0 to 1. We compute **MRR@k**: a relevant doc beyond rank k counts as 0,
+so the metric covers the same window the LLM sees.
+
+### Implementation
+| Where | What |
+|---|---|
+| [metrics.py](../../backend/evals/metrics.py) | `reciprocal_rank(ranked, expected, k=None)`: builds on `first_relevant_rank`; 0.0 if none found or rank > k |
+| [test_retrieval.py](../../backend/evals/test_retrieval.py) | `test_mrr(retrieve)`: loops over all cases, averages the RRs, asserts `mrr >= MRR_THRESHOLD`, prints the 5 worst cases |
+
+Design details:
+- **No shared state with `test_hit_at_k`.** It computes its own ranks instead of reading `l2_rows`, so `pytest evals -k mrr` works on
+  its own and the test order doesn't matter. The cached `retrieve` fixture means this costs no extra API calls.
+- **Not parametrised.** MRR is one number for the whole set (see "Why one aggregate test?" below).
+
+### Choosing the threshold
+Baseline from the first run: 15 cases at rank 1, 5 at rank 2, 1 at rank 3.
+
+```
+MRR@5 = (15×1 + 5×0.5 + 1×0.333) / 21 = 17.83 / 21 ≈ 0.849
+```
+- Setting it **exactly at the baseline** fails as soon as one case moves by a single rank, so the test is flaky.
+- Setting it **too low** means it never fails.
+- **Baseline minus a margin:** one rank-1 → rank-2 slip costs 0.5 / 21 ≈ 0.024. **`MRR_THRESHOLD = 0.80`** tolerates about 2 such
+  slips. Re-baseline (and update the comment) after deliberate changes such as a new chunker or embedding model.
+
+### Run and result
+```powershell
+python -m pytest evals -k mrr -s      # -s shows the printed MRR + worst cases
+python -m pytest evals -v             # hit@k + MRR together: 22 passed
+```
+```
+MRR@5: 0.849  (threshold 0.8)
+worst: TC13=0.33, TC05=0.50, TC10=0.50, TC11=0.50, TC18=0.50
+```
+Reading it: hit@5 says retrieval is perfect, but MRR at 0.849 shows that 6 of the 21 cases don't have the right doc at rank 1. The
+"worst" list says where to start: TC13 (multi-hop), then the cases where FAQ-008 or an overview doc outranks the primary doc.
+
+Try `$env:EVAL_K = "1"; python -m pytest evals -k mrr -s`. MRR@1 = 15/21 ≈ 0.714, which equals hit@1, because at k=1 every RR
+is either 1 or 0. It fails the 0.80 gate, as expected, because the threshold was set for k=5.
+
+### Why one aggregate test?
+MRR is a property of the **whole test set**, not of one question, and a test should assert what the metric measures.
+
+**1. A per-case MRR test is just hit@k under another name.**
+
+| Per-case assertion | What it actually checks |
+|---|---|
+| `rr == 1.0` | rank 1, which is **hit@1** |
+| `rr >= 0.5` | rank ≤ 2, which is **hit@2** |
+| `rr > 0` | rank ≤ k, which is **hit@k** (already tested) |
+
+The *mean* is what makes MRR a separate metric.
+
+**2. Averaging tolerates small slips but catches a broad drop.** One case slipping from rank 1 to 2 is usually harmless, because
+the chunk is still in the LLM's top 5. Many cases each slipping a little (a new chunker, a new embedding model) is a real regression,
+and every per-case hit@5 test still passes:
+```
+           before   after a change
+TC01..15   rank 1   rank 2        hit@5: 21/21 -> 21/21  (no alarm)
+                                  MRR:   0.85  -> 0.49   (alarm)
+```
+
+**3. It's a quality gate, not a unit check.**
+
+| | Per-case tests (`test_hit_at_k[TC05]`) | Aggregate test (`test_mrr`) |
+|---|---|---|
+| Question | "Is this case broken?" | "Is the system good enough?" |
+| Fails when | one specific case breaks | overall quality drops below the bar |
+| Use | debugging: points at the case | release gate: tells you whether to ship |
+| Threshold | binary (in top k or not) | a number taken from the baseline (0.80) |
+
+The failure message still lists the worst cases, so it points you at the per-case detail.
+
+**When a per-case RR *is* useful:**
+- **for reporting**, e.g. an RR column in the report table;
+- **for a must-be-first requirement on specific P1 cases**, written as a hit@1 test for those cases;
+- **by category**, e.g. MRR for multi-hop vs fact, which is still an aggregate, just over a subset.
+
+> The same pattern applies to RAGAS later: faithfulness is scored per case, but you **gate on the mean** (e.g. ≥ 0.85) and
+> use the per-case scores to find out why.
+
+---
+
+## 6. Next tests (L2 backlog)
+- [x] **MRR** (mean reciprocal rank), see §5.
 - [ ] **Doc recall@k** for multi-hop: every expected doc must be in the top-k (catches TC13).
 - [ ] **Threshold tests**: negative cases score below MIN_SCORE; positive cases above it.
 - [ ] **Save each run** to `data/eval/runs/` with its config, and compare with a baseline.

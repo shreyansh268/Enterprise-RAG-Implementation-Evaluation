@@ -56,4 +56,6 @@ python -m scripts.ingest         # load → chunk → embed → Pinecone, with v
 python -m pytest            # from backend/
 ```
 
+Testing docs: [test strategy](docs/testing/test-strategy.md) · [manual testing guide](docs/testing/manual-testing-guide.md)
+
 _(More sections are added as the build progresses.)_

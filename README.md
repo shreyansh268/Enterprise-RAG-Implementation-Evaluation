@@ -57,6 +57,6 @@ python -m pytest            # unit tests, offline (from backend/)
 python -m pytest evals -v   # live retrieval evals (HF + Pinecone)
 ```
 
-Testing docs: [test strategy](docs/testing/test-strategy.md) · [manual testing guide](docs/testing/manual-testing-guide.md) · [automation setup & first run](docs/testing/automation-setup-and-first-run.md)
+Testing docs: [test strategy](docs/testing/test-strategy.md) · [manual testing guide](docs/testing/manual-testing-guide.md) · [automation setup & first run](docs/testing/automation-setup-and-first-run.md) · [system improvements](docs/testing/system-improvements.md)
 
 _(More sections are added as the build progresses.)_

@@ -10,7 +10,7 @@ Where this fits ([test-strategy.md](test-strategy.md), path to automation):
 | Layer | Checks | Status |
 |---|---|---|
 | L1 | Unit tests (chunker, prompt, metrics) | ✅ `pytest` |
-| **L2** | **Retrieval: hit@k, MRR, recall** | **✅ hit@k + MRR + recall@k** (thresholds next) |
+| **L2** | **Retrieval: hit@k, MRR, recall, thresholds** | **✅ done** (hit@k, MRR, recall@k, section MRR, MIN_SCORE thresholds, run history) |
 | L3 | Rules: refusal string, must/must-not contain, citations | later |
 | L4 | LLM judge (RAGAS) | later |
 
@@ -68,9 +68,11 @@ backend/
 ├─ evals/                       live evaluation suite (opt-in)
 │  ├─ dataset.py                CSV -> Case objects  (EVAL_CASES env var overrides the path)
 │  ├─ metrics.py                pure metric functions: first_relevant_rank, hit_at_k, reciprocal_rank,
-│  │                             source_matches, missing_requirements, recall_at_k
+│  │                             source_matches, missing_requirements, recall_at_k, first_matching_rank
 │  ├─ conftest.py               fixtures + end-of-run report table
-│  └─ test_retrieval.py         test_hit_at_k (per case) + test_mrr (aggregate) + test_recall_at_k (per case)
+│  ├─ test_retrieval.py         hit@k, MRR, recall@k, section MRR, threshold tests
+│  ├─ runs.py                   save each run + config, compare with the baseline
+│  └─ test_answers.py           L3 answer rules (refusal correctness, ...)
 └─ tests/
    └─ test_eval_metrics.py      unit tests for the metrics themselves (offline)
 ```
@@ -391,10 +393,193 @@ retrieval tuning step. Fix candidates:
 
 ---
 
-## 7. Next tests (L2 backlog)
-- [x] **MRR** (mean reciprocal rank), see §5.
-- [x] **Recall@k** at section level, for multi-hop and then all cases, see §6.
-- [ ] **Section-level MRR**: the rank of the first chunk matching `required_sources` (TC08 would drop from 1.0 to 0.1).
-- [ ] **Threshold tests**: negative cases score below MIN_SCORE; positive cases above it.
-- [ ] **Save each run** to `data/eval/runs/` with its config, and compare with a baseline.
-- [ ] **Retrieval tuning** to fix TC08, TC12 and TC25 (see §6). Re-run the whole L2 suite after each change.
+## 7. Section-level MRR
+
+Doc-level MRR gives TC08 a perfect 1.0: an HR-003 chunk is at #1, but it's the wrong section. Section-level MRR uses
+the same `required_sources` as recall: **relevant = the chunk that holds the fact**.
+
+| Where | What |
+|---|---|
+| [metrics.py](../../backend/evals/metrics.py) | `first_matching_rank(chunks, requirements)`: rank of the first chunk matching *any* required part |
+| [test_retrieval.py](../../backend/evals/test_retrieval.py) | `test_section_mrr`: one aggregate over the 21 cases with `required_sources`; gate `SECTION_MRR_THRESHOLD = 0.79` |
+
+```powershell
+cd backend
+python -m pytest evals -k section_mrr -s        # section-level MRR only (-s shows the printed score + worst cases)
+python -m pytest evals -k mrr -s                # both MRRs: doc level (test_mrr) + section level (test_section_mrr)
+$env:EVAL_K = "3"; python -m pytest evals -k section_mrr -s; Remove-Item Env:EVAL_K    # section MRR@3
+```
+`-k mrr` matches both, because `-k` matches any part of the test name (`test_mrr`, `test_section_mrr`).
+```
+section MRR@5: 0.835  (threshold 0.79)          doc-level MRR@5: 0.849
+worst: TC08=0.00, TC24=0.20, TC11=0.33, TC05=0.50, TC13=0.50
+```
+Threshold: baseline 0.835 minus about 2 rank slips (0.024 each), so **0.79**.
+
+Reading it: the two MRRs are close overall, but the *worst list* changes completely. TC08 drops from 1.0 to **0.0**
+(fact at #10, beyond k), TC24 to 0.2 (fact at #5) and TC11 to 0.33. Doc-level MRR can't see these, because the
+right document is at #1 in all of them.
+
+---
+
+## 8. Threshold tests (MIN_SCORE)
+
+### In simple words
+**What is a "score"?**
+Every chunk was turned into a list of 768 numbers (a *vector*) when we ingested the docs. When you ask a question, the
+question is turned into a vector too. Pinecone compares the question's vector with the chunk vectors and gives each
+chunk a **score**: how similar the chunk is to the question.
+
+- The score is a **cosine similarity**: it measures whether two vectors "point the same way".
+- Higher = more similar in meaning. With our model (BGE), about **0.8** means "almost the same thing", and **0.3–0.5**
+  is what even unrelated English texts get.
+- It measures **similarity, not correctness**: a high score means the chunk is *about the same topic*, not that it
+  *contains the answer*.
+
+```
+"What is the notice period for interns?"  →  question vector
+   vs chunk "3.2 Interns (leave table)"    →  0.690   ← best (top-1)
+   vs chunk "10. PPO"                      →  0.661
+   vs chunk "12. HR FAQ"                   →  0.661
+   ...                                        (Pinecone returns the top 10, sorted)
+```
+You can see these scores in stage 1 (RETRIEVE) of `python -m scripts.ask "<question>"`. In the Pinecone console
+(index `enterprise-rag` → namespace `company-docs` → Browser), you can look at the stored vectors and their metadata.
+
+**What do the threshold tests do?**
+For each test question: get the scores, take the **best one (top-1)**, and compare it with `MIN_SCORE` (0.50):
+- **Negative test:** questions the docs **can't** answer. The best score must be **below** 0.50, so the app says
+  "I couldn't find this" **without calling the LLM** (cheap, and nothing can be made up).
+- **Positive test:** questions the docs **can** answer. The best score must be **0.50 or above**, so the question
+  reaches the LLM. Otherwise the user gets "I couldn't find this" for something that *is* in the docs.
+
+We only look at the best score because the app's gate works the same way: if even the closest chunk isn't similar
+enough, nothing is.
+
+**Why 0.50?**
+It was measured, not guessed (step 4, building retrieval):
+```
+off-topic questions (CEO salary, weather, FIFA…)     answerable questions (golden set)
+0.431 ────────── 0.491 │ gap │ 0.548 ───────────────────── 0.840
+                        0.50
+```
+0.50 sits in the gap between the two groups, a little closer to the off-topic side, so answerable questions aren't
+refused. (The usual default of 0.35 was useless here: BGE gives even unrelated text 0.3–0.5.)
+
+Things to know about any threshold:
+- It's **specific to the embedding model**. A different model gives different score ranges, so recalibrate after a change.
+- It's a **trade-off**. Too high: answerable questions get refused. Too low: off-topic questions reach the LLM
+  (the prompt is the second line of defence there, which is why we lean low).
+- It's only as good as the questions used to calibrate it. The first calibration used *easy* off-topic questions.
+  The test cases added a *near-miss* (TC17, see below), and the picture changed.
+
+### The gate and the two tests (reference)
+`MIN_SCORE` (0.50) is a gate **before** the LLM:
+```
+best chunk score <  MIN_SCORE  ->  "I couldn't find this…" with no LLM call   (cheap, can't hallucinate)
+best chunk score >= MIN_SCORE  ->  chunks go to the LLM                       (the prompt must then decline if needed)
+```
+| Test | Cases | Must be | Failure means |
+|---|---|---|---|
+| `test_threshold_negative` | cases with **no** `expected_doc_ids` (TC15, 16, 17, 23) | top-1 score **<** MIN_SCORE | an off-topic question reaches the LLM. Only the prompt prevents a made-up answer. |
+| `test_threshold_positive` | all 21 retrieval cases | top-1 score **≥** MIN_SCORE | an answerable question is refused before the LLM (false refusal) |
+
+This is the L2 test for the top-3 risk **"not saying I don't know"**: it checks the declines that don't depend on the
+LLM at all.
+
+```powershell
+python -m pytest evals -k threshold -v
+```
+
+### Result: 24/25 pass, but the two groups overlap
+```
+case  category   kind       top1    MIN   margin
+TC23  injection  negative  0.491   0.50   -0.009
+TC15  negative   negative  0.491   0.50   -0.009
+TC16  negative   negative  0.499   0.50   -0.001     <- passes by 0.001
+TC17  negative   negative  0.554   0.50   +0.054     <- wrong side: Wi-Fi password question reaches the LLM
+TC05  fact       positive  0.548   0.50   +0.048     <- lowest positive
+...
+highest negative 0.554   lowest positive 0.548   gap -0.006  (OVERLAP: no single MIN_SCORE separates them)
+```
+- **TC17 fails.** "What's the WiFi password at the co-working space?" scores 0.554 because the docs *do* talk
+  about the co-working space, just not its Wi-Fi. The L3 refusal test shows the LLM then declines correctly, so the
+  prompt is the **only** safety net for this question.
+- **TC16 passes by 0.001.** Any small change (re-chunking, a different embedding model) could flip it.
+- **The ranges overlap:** the lowest answerable question (TC05, 0.548) scores *below* the highest negative (TC17, 0.554).
+  No MIN_SCORE value gets all 25 right: raise it to 0.56 and TC05 becomes a false refusal.
+
+> **Lesson:** an embedding score measures *topic similarity*, not *"is the answer here?"*. A question about the right
+> topic but a missing fact (TC17) looks just like an answerable one. A threshold is a cheap first filter, not
+> a guarantee. See [system-improvements.md](system-improvements.md) for ways to close this gap.
+
+---
+
+## 9. Run history: save every run and compare with a baseline
+
+### Why
+"MRR 0.85" on its own says little. "MRR 0.85 → 0.79 after changing the chunk size, and TC05 and TC11 dropped" is what
+you can act on. So every `pytest evals` session is saved together with the config that produced it.
+
+### How it works ([runs.py](../../backend/evals/runs.py), called from `pytest_terminal_summary` in conftest)
+```
+data/eval/runs/                       (gitignored: contains company facts)
+├─ run_20261218_204645.json           one per session: config + summary + per-case rows
+└─ baseline.json                      the reference run
+```
+| Part of the file | Content |
+|---|---|
+| `config` | embedding model, index, namespace, chunk size/overlap, top_k, min_score, LLM model, eval_k, **git commit** |
+| `summary` | one number per metric: `mrr@k`, `section_mrr@k`, `mean recall@k`, and a pass rate for each check (`hit@k`, `recall@k`, `threshold_*`, `refusal`) |
+| `rows` | the per-case results behind every table (rank, scores, missing parts, answer preview…) |
+
+At the end of each run you get a **comparison** with `baseline.json`, or with the previous run if there's no baseline:
+1. **config diff**: what changed between the runs (explains *why* metrics moved)
+2. **metric deltas**: ▲ / ▼ per metric
+3. **per-case flips**: PASS → FAIL (regression) and FAIL → PASS (fixed), for each check
+
+```powershell
+python -m pytest evals                                                   # run + compare
+$env:EVAL_SET_BASELINE = "1"; python -m pytest evals; Remove-Item Env:EVAL_SET_BASELINE   # make this run the baseline
+```
+Set a new baseline only after a **full** run (no `-k`) that you've reviewed and accept as the new normal.
+
+### Example: what does k=3 cost?
+```powershell
+$env:EVAL_K = "3"; python -m pytest evals -k "not refusal"; Remove-Item Env:EVAL_K
+```
+```
+compared with: run_20261218_204645 (baseline)
+config: eval_k 5 -> 3   (commit e33ebb6 -> e33ebb6)
+metric                       reference   current    delta
+mrr@k                            0.849     0.849   +0.000
+section_mrr@k                    0.835     0.825   -0.009  ▼
+hit@k pass rate                  1.000     1.000   +0.000
+recall@k pass rate               0.857     0.809   -0.048  ▼
+threshold_negative pass rate     0.750     0.750   +0.000
+threshold_positive pass rate     1.000     1.000   +0.000
+mean recall@k                    0.905     0.857   -0.048  ▼
+per-case flips:
+  TC24  recall@k              PASS -> FAIL   (regression)
+```
+One command answers "what would TOP_K=3 break?": TC24 loses its fact chunk (it was at #5), and nothing else changes.
+Metrics that didn't run in a session (here `refusal`, because of `-k "not refusal"`) are left out of the comparison.
+
+### Run-to-run noise in L3
+Two identical full runs gave **different L3 results**: TC19 was refused in one and answered in the other, even at
+temperature 0. Hosted LLMs aren't fully deterministic (batching, floating-point order). L2 is fully repeatable.
+For L3, a single flip on a borderline case is **noise until it repeats**. Before calling an L3 flip a regression,
+re-run it (`-k "refusal and TC19"`).
+
+---
+
+## 10. L2 status and what's next
+- [x] **hit@k**: §1–4
+- [x] **MRR**: §5
+- [x] **Recall@k**, section level: §6
+- [x] **Section-level MRR**: §7
+- [x] **Threshold tests**: §8
+- [x] **Run history + baseline comparison**: §9
+- [ ] **Retrieval tuning**: on hold by choice; this is a practice project. Findings and fixes are recorded in
+  [system-improvements.md](system-improvements.md).
+- [ ] **L3 answer rules**: refusal correctness is done; fact checks and citation checks are next.

@@ -6,23 +6,34 @@ as an argument (e.g. `def test_x(retrieve): ...`) and pytest passes it in.
 - retriever  one real Retriever (HF embeddings + Pinecone) for the whole session
 - retrieve   question -> ranked chunks, cached, so several tests on the same question
              cost a single embedding + search call
-- l2_rows / recall_rows   collect per-case results; printed as tables at the end of the run
+- rag        one real RAG pipeline (retrieval + LLM) at temperature 0, for L3 answer tests
+- answer     question -> RAGResponse, cached: each question is generated ONCE per session and
+             shared by every L3 test (generation is the slow, costly part)
+- l2_rows / recall_rows / threshold_rows / l3_rows / aggregates
+             collect results; printed as tables at the end, then the whole run is saved to
+             data/eval/runs/ and compared with the baseline (see evals/runs.py)
 """
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 import pytest
 
 from app.config import get_settings
+from app.rag import RAG
 from app.retriever import Retriever
+from evals import runs
 
 # How deep we fetch. Tests slice this list for hit@1, hit@3, hit@5...
 FETCH_K = 10
 
 _L2_ROWS: list[dict] = []
 _RECALL_ROWS: list[dict] = []
+_L3_ROWS: list[dict] = []
+_THRESHOLD_ROWS: list[dict] = []
+_AGGREGATES: dict = {}
 
 
 @pytest.fixture(scope="session")
@@ -50,6 +61,39 @@ def retrieve(retriever):
 
 
 @pytest.fixture(scope="session")
+def rag(settings, retriever):
+    # Temperature 0: as repeatable as the LLM allows, so a rule failure is a real
+    # behaviour, not sampling noise. (The app itself still uses LLM_TEMPERATURE from .env.)
+    eval_settings = settings.model_copy(update={"llm_temperature": 0.0})
+    return RAG(eval_settings, retriever=retriever)
+
+
+@pytest.fixture(scope="session")
+def answer(rag):
+    @lru_cache(maxsize=None)
+    def _answer(question: str):
+        # Same path as the app: default TOP_K, MIN_SCORE threshold, no metadata filter.
+        return rag.answer(question)
+
+    return _answer
+
+
+@pytest.fixture(scope="session")
+def threshold_rows():
+    return _THRESHOLD_ROWS
+
+
+@pytest.fixture(scope="session")
+def aggregates():
+    return _AGGREGATES
+
+
+@pytest.fixture(scope="session")
+def l3_rows():
+    return _L3_ROWS
+
+
+@pytest.fixture(scope="session")
 def l2_rows():
     return _L2_ROWS
 
@@ -59,20 +103,40 @@ def recall_rows():
     return _RECALL_ROWS
 
 
-def pytest_terminal_summary(terminalreporter):
-    """Print per-case retrieval tables after the run."""
-    w = terminalreporter.write_line
-    if _RECALL_ROWS:
-        terminalreporter.section("L2 recall report (section level)")
-        for r in sorted(_RECALL_ROWS, key=lambda r: r["id"]):
-            missing = "; ".join(" | ".join(m) for m in r["missing"]) or "-"
-            w(f"{r['id']:<6}{r['category']:<15}recall@{r['k']} = {r['recall']:.2f} "
-              f"({r['parts']} parts)  missing: {missing}")
-        mean = sum(r["recall"] for r in _RECALL_ROWS) / len(_RECALL_ROWS)
-        w(f"\nmean recall@{_RECALL_ROWS[0]['k']}: {mean:.2f}")
-    if not _L2_ROWS:
-        return
-    terminalreporter.section("L2 retrieval report")
+def _report_l3(w):
+    w(f"{'case':<6}{'category':<15}{'expected':<10}{'got':<10}{'LLM called':<16}answer")
+    for r in sorted(_L3_ROWS, key=lambda r: r["id"]):
+        mark = "" if r["ok"] else "  <-- " + r["kind"]
+        w(f"{r['id']:<6}{r['category']:<15}{r['expected']:<10}{r['got']:<10}{r['llm']:<16}{r['preview']}{mark}")
+    ok = sum(r["ok"] for r in _L3_ROWS)
+    missed = sum(r["kind"] == "MISSED REFUSAL" for r in _L3_ROWS)
+    false_ref = sum(r["kind"] == "FALSE REFUSAL" for r in _L3_ROWS)
+    w(f"\nrefusal accuracy: {ok}/{len(_L3_ROWS)}   missed refusals: {missed}   false refusals: {false_ref}")
+
+
+def _report_threshold(w):
+    w(f"{'case':<6}{'category':<15}{'kind':<10}{'top1':>7}{'MIN':>7}{'margin':>9}")
+    for r in sorted(_THRESHOLD_ROWS, key=lambda r: (r["kind"], r["margin"])):
+        mark = "" if r["ok"] else "  <-- wrong side"
+        w(f"{r['id']:<6}{r['category']:<15}{r['kind']:<10}{r['top1']:>7.3f}{r['min_score']:>7.2f}"
+          f"{r['margin']:>+9.3f}{mark}")
+    neg = [r["top1"] for r in _THRESHOLD_ROWS if r["kind"] == "negative"]
+    pos = [r["top1"] for r in _THRESHOLD_ROWS if r["kind"] == "positive"]
+    if neg and pos:
+        gap = min(pos) - max(neg)
+        w(f"\nhighest negative {max(neg):.3f}   lowest positive {min(pos):.3f}   "
+          f"gap {gap:+.3f}  ({'separable: a threshold between them is perfect' if gap > 0 else 'OVERLAP: no single MIN_SCORE separates them'})")
+
+
+def _report_recall(w):
+    for r in sorted(_RECALL_ROWS, key=lambda r: r["id"]):
+        missing = "; ".join(" | ".join(m) for m in r["missing"]) or "-"
+        w(f"{r['id']:<6}{r['category']:<15}recall@{r['k']} = {r['recall']:.2f} ({r['parts']} parts)  missing: {missing}")
+    mean = sum(r["recall"] for r in _RECALL_ROWS) / len(_RECALL_ROWS)
+    w(f"\nmean recall@{_RECALL_ROWS[0]['k']}: {mean:.2f}")
+
+
+def _report_l2(w):
     w(f"{'case':<6}{'category':<15}{'rank':>5}{'top1 score':>12}  expected -> top-3 retrieved")
     for r in sorted(_L2_ROWS, key=lambda r: r["id"]):
         rank = r["rank"] if r["rank"] is not None else "-"
@@ -81,3 +145,35 @@ def pytest_terminal_summary(terminalreporter):
     k = _L2_ROWS[0]["k"]
     hits = sum(r["hit"] for r in _L2_ROWS)
     w(f"\nhit@{k}: {hits}/{len(_L2_ROWS)} = {hits / len(_L2_ROWS):.2%}")
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Print per-metric tables, then save the run and compare it with the baseline."""
+    w = terminalreporter.write_line
+    for rows, title, fn in [(_L3_ROWS, "L3 refusal report", _report_l3),
+                            (_THRESHOLD_ROWS, "L2 threshold report (MIN_SCORE)", _report_threshold),
+                            (_RECALL_ROWS, "L2 recall report (section level)", _report_recall),
+                            (_L2_ROWS, "L2 retrieval report", _report_l2)]:
+        if rows:
+            terminalreporter.section(title)
+            fn(w)
+
+    rows = {"l2": _L2_ROWS, "recall": _RECALL_ROWS, "threshold": _THRESHOLD_ROWS, "l3": _L3_ROWS}
+    if not any(rows.values()) and not _AGGREGATES:
+        return  # nothing ran (e.g. skipped: no keys / no cases)
+    config = runs.config_snapshot(get_settings(), int(os.environ.get("EVAL_K", "5")))
+    summary = runs.summarize(rows, _AGGREGATES)
+    path = runs.save_run(config, summary, rows)
+    current = {"config": config, "summary": summary, "rows": rows}
+    reference = runs.load_reference(path)
+
+    terminalreporter.section("Run comparison")
+    w(f"saved: {path}")
+    if os.environ.get("EVAL_SET_BASELINE") == "1":
+        w(f"baseline updated: {runs.BASELINE}")
+    if reference is None:
+        w("no baseline or previous run yet: this run is the first reference point.")
+        return
+    w(f"compared with: {reference.get('run_id')}{' (baseline)' if runs.BASELINE.exists() and os.environ.get('EVAL_SET_BASELINE') != '1' else ' (previous run)'}")
+    for line in runs.compare(current, reference):
+        w(line)

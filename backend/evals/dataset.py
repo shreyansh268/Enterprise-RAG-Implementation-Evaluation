@@ -9,13 +9,16 @@ Automation needs only the *machine-readable* columns:
     ANY of the listed docs counts as a correct source. Leave it empty for cases with no
     correct source (negative / injection). Those are skipped by the retrieval tests.
 
-`required_sources` (recall@k): what a COMPLETE answer needs. Only for multi-part questions.
+`required_sources` (recall@k): the chunk(s) that hold the facts a COMPLETE answer needs.
     '+' separates required parts (ALL must be retrieved).
     '|' separates alternatives within one part (any one satisfies it).
     Each source is `DOC-ID` (any chunk of the doc) or `DOC-ID#text` (a chunk of that doc whose
     section or text contains `text`, e.g. a section name or an FAQ question).
     e.g. "OLLY-WRK-004#Where we work | OLLY-FAQ-008#in-office day + OLLY-WRK-004#stand-up | OLLY-INT-005#stand-up"
          = part 1: office day (policy section or FAQ);  part 2: stand-up rule in either doc.
+
+`expect_refusal` (L3 refusal check): TRUE = must decline with the NO_ANSWER string,
+    FALSE = must NOT decline (it is answerable), empty = not scored (known gap / ambiguous).
 
 Override the file with the EVAL_CASES environment variable.
 """
@@ -44,6 +47,7 @@ class Case:
     question: str
     expected_doc_ids: tuple[str, ...]
     required_sources: tuple[Requirement, ...] = ()
+    expect_refusal: bool | None = None
 
 
 def cases_path() -> Path:
@@ -58,6 +62,16 @@ def parse_required_sources(text: str) -> tuple[Requirement, ...]:
         if alternatives:
             parts.append(alternatives)
     return tuple(parts)
+
+
+def parse_bool(text: str | None) -> bool | None:
+    """'TRUE'/'FALSE' (any case, as Google Sheets exports them) -> bool; empty -> None."""
+    text = (text or "").strip().lower()
+    if text in ("true", "yes", "1"):
+        return True
+    if text in ("false", "no", "0"):
+        return False
+    return None
 
 
 def load_cases(path: Path | None = None) -> list[Case]:
@@ -75,6 +89,7 @@ def load_cases(path: Path | None = None) -> list[Case]:
                 question=row["question"].strip(),
                 expected_doc_ids=tuple(d.strip() for d in row["expected_doc_ids"].split(";") if d.strip()),
                 required_sources=parse_required_sources(row.get("required_sources") or ""),
+                expect_refusal=parse_bool(row.get("expect_refusal")),
             )
             for row in csv.DictReader(f)
             if row.get("id", "").strip()

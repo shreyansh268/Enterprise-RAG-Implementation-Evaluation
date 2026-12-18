@@ -79,6 +79,14 @@ def missing_requirements(chunks: Sequence, requirements: Sequence[Sequence[str]]
             if not any(source_matches(c, src) for c in top for src in req)]
 
 
+def first_matching_rank(chunks: Sequence, requirements: Sequence[Sequence[str]]) -> int | None:
+    """1-based rank of the first chunk that satisfies ANY required part (section-level relevance)."""
+    for rank, chunk in enumerate(chunks, start=1):
+        if any(source_matches(chunk, src) for part in requirements for src in part):
+            return rank
+    return None
+
+
 def recall_at_k(chunks: Sequence, requirements: Sequence[Sequence[str]], k: int) -> float:
     """Fraction of required parts found in the top-k chunks (1.0 = complete context)."""
     if not requirements:

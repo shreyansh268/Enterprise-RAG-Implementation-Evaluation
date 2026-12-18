@@ -54,6 +54,8 @@ def per_case_checks(rows: dict) -> dict[str, dict[str, bool]]:
         checks.setdefault(f"threshold_{r['kind']}", {})[r["id"]] = r["ok"]
     for r in rows.get("l3", []):
         checks.setdefault("refusal", {})[r["id"]] = r["ok"]
+    for r in rows.get("facts", []):
+        checks.setdefault("facts", {})[r["id"]] = r["ok"]
     return checks
 
 

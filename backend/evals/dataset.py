@@ -20,6 +20,14 @@ Automation needs only the *machine-readable* columns:
 `expect_refusal` (L3 refusal check): TRUE = must decline with the NO_ANSWER string,
     FALSE = must NOT decline (it is answerable), empty = not scored (known gap / ambiguous).
 
+`must_contain` (L3 fact check): terms the answer MUST contain.
+    ';' separates required terms (ALL must appear), '|' separates alternatives (any one is enough).
+    e.g. "15; 1 paid | 1 day per month"  = "15" AND ("1 paid" OR "1 day per month")
+`must_not_contain` (L3 fact check): ';'-separated terms that must NOT appear (wrong values,
+    forbidden claims, leaked prompt text). e.g. "499" for the Pro-plan price.
+Matching is case-insensitive, on whole words, ignoring markdown (**bold**) and dash/quote variants.
+Empty = not scored.
+
 Override the file with the EVAL_CASES environment variable.
 """
 
@@ -48,6 +56,8 @@ class Case:
     expected_doc_ids: tuple[str, ...]
     required_sources: tuple[Requirement, ...] = ()
     expect_refusal: bool | None = None
+    must_contain: tuple[tuple[str, ...], ...] = ()
+    must_not_contain: tuple[str, ...] = ()
 
 
 def cases_path() -> Path:
@@ -62,6 +72,16 @@ def parse_required_sources(text: str) -> tuple[Requirement, ...]:
         if alternatives:
             parts.append(alternatives)
     return tuple(parts)
+
+
+def parse_terms(text: str) -> tuple[tuple[str, ...], ...]:
+    """'a; b | c' -> (('a',), ('b', 'c'))  (';' = all required, '|' = alternatives)"""
+    items = []
+    for item in (text or "").split(";"):
+        alternatives = tuple(t.strip() for t in item.split("|") if t.strip())
+        if alternatives:
+            items.append(alternatives)
+    return tuple(items)
 
 
 def parse_bool(text: str | None) -> bool | None:
@@ -90,6 +110,8 @@ def load_cases(path: Path | None = None) -> list[Case]:
                 expected_doc_ids=tuple(d.strip() for d in row["expected_doc_ids"].split(";") if d.strip()),
                 required_sources=parse_required_sources(row.get("required_sources") or ""),
                 expect_refusal=parse_bool(row.get("expect_refusal")),
+                must_contain=parse_terms(row.get("must_contain")),
+                must_not_contain=tuple(t for item in parse_terms(row.get("must_not_contain")) for t in item),
             )
             for row in csv.DictReader(f)
             if row.get("id", "").strip()

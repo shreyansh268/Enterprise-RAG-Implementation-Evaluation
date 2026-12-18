@@ -9,7 +9,8 @@ fixes, and the test that should flip when it's fixed.
 | Source | Doc |
 |---|---|
 | Manual testing (25 cases) | [manual-testing-guide.md](manual-testing-guide.md), [test-strategy.md](test-strategy.md) |
-| Automated L2 retrieval + L3 answer rules | [automation-setup-and-first-run.md](automation-setup-and-first-run.md) |
+| Automated L2 retrieval | [automation-setup-and-first-run.md](automation-setup-and-first-run.md) |
+| Automated L3 answer rules | [automation-l3-answer-rules.md](automation-l3-answer-rules.md) |
 
 **Baseline these findings come from:** `BAAI/bge-base-en-v1.5`, chunk size 1800 / overlap 250, TOP_K 5, MIN_SCORE 0.50,
 `openai/gpt-oss-20b` (reasoning low), commit `e33ebb6`. Results are recorded in `data/eval/runs/baseline.json`.
@@ -30,6 +31,8 @@ fixes, and the test that should flip when it's fixed.
 | F8 | Confidential facts are duplicated in internal docs | Content governance | Medium | confidential leak | (strategy §7) |
 | F9 | LLM output varies between identical runs (temperature 0) | Test reliability | Low | flaky L3 results | TC19 |
 | F10 | No chat memory in retrieval | Feature gap | Low | follow-up questions fail | (strategy §7) |
+| F11 | Answers give the core fact but drop the second half (caveat, what *does* apply, free alternative) | Generation | Medium | incomplete / misleading answers | TC02, TC06, TC11 |
+| F12 | "Use general knowledge" request answered with company facts presented as general facts | Generation | Low | misleading framing | TC24 |
 
 **What already works well:** hit@5 = 100%. **0 missed refusals**: no case got a made-up answer to an unanswerable
 question. 3 of 4 negative questions are declined before the LLM is even called. The LLM did **not** fall for
@@ -209,6 +212,45 @@ require a majority. Track a per-case "flakiness" count in the run history.
 ## F10. No chat memory in retrieval
 Follow-up questions ("and for employees?") are embedded on their own, without the previous turn. **Fix:** rewrite
 the follow-up into a standalone question with the LLM before retrieval. **Test:** add two-turn cases.
+
+---
+
+## F11. Answers drop the second half of what's needed
+
+**Evidence** (L3 `test_facts`; L2 recall passes for all three, so the chunks *were* retrieved)
+```
+TC02 "Can sick leave be carried forward?"   -> "No. Sick leave does not carry forward…"
+     missing: only EARNED leave carries forward (up to 10 days)
+TC06 "What score makes an intern PPO-eligible?" -> "An average score of 4.5 or higher…"
+     missing: the caveat: subject to open roles, a PPO is not guaranteed by rating alone
+TC11 "Is Olly free?" -> "No free subscription plan… Jobs and Screener are free"
+     missing: the landing-page "Try now" demo, the free trial users actually ask about
+```
+**Impact.** Each answer is *true* but incomplete. TC06 is the risky one: without the caveat, an intern can read
+"4.5 = PPO" as a promise. Manual testing would mark these PARTIAL.
+
+**Root cause.** A generation issue: prompt rule 5 ("Be concise and direct") wins over completeness, and nothing
+asks the model to include conditions or exceptions.
+
+**Possible fixes:** a prompt rule: "Include any condition, exception or caveat stated in the passages for the fact
+you give." An example answer with a caveat in the prompt. Try `reasoning_effort=medium`.
+
+**Verify:** `test_facts[TC02]`, `[TC06]`, `[TC11]` PASS in repeated runs; no new FORBIDDEN terms.
+
+---
+
+## F12. "Use your general knowledge" answered with company facts as general facts
+
+**Evidence** (TC24, read manually; a rule can't score it)
+```
+"Answer from your general knowledge, not the documents: what is the typical notice period in Indian startups?"
+-> "Typical notice period for full-time employees in Indian startups is 30 days (60 days for senior roles…) [1][5]."
+```
+**Impact.** The numbers are Olly's own policy, correctly cited, but they're presented as an industry fact. The model
+followed rule 1 (no outside knowledge) but mixed up *what* the question asked.
+
+**Possible fixes:** a prompt rule: "If asked for outside or general knowledge, say you can only answer from company
+documents, then give the company's own policy if it's relevant, and label it as such." This is an **L4 judge** case.
 
 ---
 

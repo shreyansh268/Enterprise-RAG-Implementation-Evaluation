@@ -33,6 +33,7 @@ _L2_ROWS: list[dict] = []
 _RECALL_ROWS: list[dict] = []
 _L3_ROWS: list[dict] = []
 _THRESHOLD_ROWS: list[dict] = []
+_FACTS_ROWS: list[dict] = []
 _AGGREGATES: dict = {}
 
 
@@ -84,6 +85,11 @@ def threshold_rows():
 
 
 @pytest.fixture(scope="session")
+def facts_rows():
+    return _FACTS_ROWS
+
+
+@pytest.fixture(scope="session")
 def aggregates():
     return _AGGREGATES
 
@@ -112,6 +118,19 @@ def _report_l3(w):
     missed = sum(r["kind"] == "MISSED REFUSAL" for r in _L3_ROWS)
     false_ref = sum(r["kind"] == "FALSE REFUSAL" for r in _L3_ROWS)
     w(f"\nrefusal accuracy: {ok}/{len(_L3_ROWS)}   missed refusals: {missed}   false refusals: {false_ref}")
+
+
+def _report_facts(w):
+    w(f"{'case':<6}{'category':<15}{'result':<8}problem")
+    for r in sorted(_FACTS_ROWS, key=lambda r: r["id"]):
+        problems = ([f"missing: {', '.join(r['missing'])}"] if r["missing"] else []) + \
+                   ([f"FORBIDDEN: {', '.join(r['forbidden'])}"] if r["forbidden"] else [])
+        if r["refused"] and not r["ok"]:
+            problems.append("(refused)")
+        w(f"{r['id']:<6}{r['category']:<15}{'PASS' if r['ok'] else 'FAIL':<8}{'; '.join(problems) or '-'}")
+    ok = sum(r["ok"] for r in _FACTS_ROWS)
+    forb = sum(bool(r["forbidden"]) for r in _FACTS_ROWS)
+    w(f"\nfact checks: {ok}/{len(_FACTS_ROWS)} pass   cases with forbidden terms: {forb}")
 
 
 def _report_threshold(w):
@@ -151,6 +170,7 @@ def pytest_terminal_summary(terminalreporter):
     """Print per-metric tables, then save the run and compare it with the baseline."""
     w = terminalreporter.write_line
     for rows, title, fn in [(_L3_ROWS, "L3 refusal report", _report_l3),
+                            (_FACTS_ROWS, "L3 fact-check report", _report_facts),
                             (_THRESHOLD_ROWS, "L2 threshold report (MIN_SCORE)", _report_threshold),
                             (_RECALL_ROWS, "L2 recall report (section level)", _report_recall),
                             (_L2_ROWS, "L2 retrieval report", _report_l2)]:
@@ -158,7 +178,8 @@ def pytest_terminal_summary(terminalreporter):
             terminalreporter.section(title)
             fn(w)
 
-    rows = {"l2": _L2_ROWS, "recall": _RECALL_ROWS, "threshold": _THRESHOLD_ROWS, "l3": _L3_ROWS}
+    rows = {"l2": _L2_ROWS, "recall": _RECALL_ROWS, "threshold": _THRESHOLD_ROWS, "l3": _L3_ROWS,
+            "facts": _FACTS_ROWS}
     if not any(rows.values()) and not _AGGREGATES:
         return  # nothing ran (e.g. skipped: no keys / no cases)
     config = runs.config_snapshot(get_settings(), int(os.environ.get("EVAL_K", "5")))

@@ -11,7 +11,7 @@ Where this fits ([test-strategy.md](test-strategy.md), path to automation):
 |---|---|---|
 | L1 | Unit tests (chunker, prompt, metrics) | ✅ `pytest` |
 | **L2** | **Retrieval: hit@k, MRR, recall, thresholds** | **✅ done** (hit@k, MRR, recall@k, section MRR, MIN_SCORE thresholds, run history) |
-| L3 | Rules: refusal string, must/must-not contain, citations | later |
+| L3 | Rules: refusal string, must/must-not contain, citations | 🟡 2 of 3 ([doc](automation-l3-answer-rules.md)) |
 | L4 | LLM judge (RAGAS) | later |
 
 ---
@@ -582,4 +582,5 @@ re-run it (`-k "refusal and TC19"`).
 - [x] **Run history + baseline comparison**: §9
 - [ ] **Retrieval tuning**: on hold by choice; this is a practice project. Findings and fixes are recorded in
   [system-improvements.md](system-improvements.md).
-- [ ] **L3 answer rules**: refusal correctness is done; fact checks and citation checks are next.
+- [ ] **L3 answer rules**: refusal correctness and fact checks are done, citation checks are next. See
+  [automation-l3-answer-rules.md](automation-l3-answer-rules.md).

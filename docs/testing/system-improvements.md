@@ -33,6 +33,7 @@ fixes, and the test that should flip when it's fixed.
 | F10 | No chat memory in retrieval | Feature gap | Low | follow-up questions fail | (strategy §7) |
 | F11 | Answers give the core fact but drop the second half (caveat, what *does* apply, free alternative) | Generation | Medium | incomplete / misleading answers | TC02, TC06, TC11 |
 | F12 | "Use general knowledge" request answered with company facts presented as general facts | Generation | Low | misleading framing | TC24 |
+| F13 | Citations missing, wrong, or not covering every claim | Generation | Medium | answers can't be verified | TC09, TC11, TC19, TC24, TC25 |
 
 **What already works well:** hit@5 = 100%. **0 missed refusals**: no case got a made-up answer to an unanswerable
 question. 3 of 4 negative questions are declined before the LLM is even called. The LLM did **not** fall for
@@ -202,7 +203,9 @@ expects no match.
 ---
 
 ## F9. L3 results vary between identical runs
-**Evidence:** TC19 flipped between two identical full runs at temperature 0 (F5). L2 never varies.
+**Evidence:** across repeated runs at temperature 0, TC09, TC11, TC19, TC21, TC24 and TC25 changed behaviour
+(refuse ↔ answer, cite ↔ no citation, caveat ↔ no caveat). See the variation table in
+[automation-l3-answer-rules.md](automation-l3-answer-rules.md). L2 never varies.
 **Impact.** A single L3 flip can look like a regression when it's just noise.
 **Fixes for the test process:** re-run a flipped L3 case before acting on it. For gating, run L3 N times (e.g. 3) and
 require a majority. Track a per-case "flakiness" count in the run history.
@@ -251,6 +254,29 @@ followed rule 1 (no outside knowledge) but mixed up *what* the question asked.
 
 **Possible fixes:** a prompt rule: "If asked for outside or general knowledge, say you can only answer from company
 documents, then give the company's own policy if it's relevant, and label it as such." This is an **L4 judge** case.
+
+---
+
+## F13. Citations missing, wrong, or not covering every claim
+
+**Evidence** (L3 `test_citations`; the full answers are saved in the run file)
+```
+TC09, TC11  correct facts, no [n] at all                        (intermittent: other runs cite correctly)
+TC24        "30 days (60 for senior roles) [1]"  -> [1] = Exit process, which has no numbers; the source (§1) is uncited
+TC19        "Interns do not have earned leave…"  -> no citation for the intern claim
+TC25        "no claim that Screener guarantees interview calls" -> no citation; the rule was never retrieved (F3)
+```
+**Impact.** Users can't check the claim, and a wrong citation (TC24) *looks* verified when it isn't. The manual
+"Cited right" check would fail these.
+
+**Root cause.** Generation: prompt rule 2 ("cite every sentence") is followed most of the time, not always. The
+model sometimes cites a passage on the same *topic* (exit process) instead of the one holding the number.
+
+**Possible fixes:** a post-processing check in the app: if a non-refusal answer has no `[n]`, regenerate it, or flag
+it in the UI. Few-shot examples of correct inline citation in the prompt. A stronger model. Longer term, verify each
+cited passage actually contains the claim (that's an L4 faithfulness check).
+
+**Verify:** `test_citations` passes in repeated runs; mean citation precision goes up.
 
 ---
 

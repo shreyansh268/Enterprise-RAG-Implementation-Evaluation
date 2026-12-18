@@ -13,12 +13,25 @@ Metric 2: fact checks               pytest evals -k facts
     must_contain     -> every required term is in the answer        (else: MISSING = wrong / incomplete)
     must_not_contain -> no forbidden term is in the answer          (else: FORBIDDEN = wrong value, false premise
                                                                       accepted, forbidden claim, prompt leak)
+
+Metric 3: citation correctness      pytest evals -k citations
+    answer  -> has >= 1 [n], every [n] is a real passage, and every required part (required_sources)
+               is backed by a CITED passage                       (else: NO CITATION / INVALID / UNCITED PART)
+    refusal -> cites nothing                                      (else: REFUSAL WITH CITATION)
 """
 
 import pytest
 
 from evals.dataset import load_cases
-from evals.rules import forbidden_terms_found, is_refusal, missing_terms
+from evals.rules import (
+    citation_numbers,
+    citation_precision,
+    forbidden_terms_found,
+    is_refusal,
+    missing_terms,
+    passages,
+    uncited_parts,
+)
 
 pytestmark = pytest.mark.eval
 
@@ -71,7 +84,7 @@ def test_facts(case, answer, facts_rows):
     facts_rows.append({
         "id": case.id, "category": case.category, "ok": ok,
         "missing": [" | ".join(m) for m in missing], "forbidden": forbidden,
-        "refused": is_refusal(res.answer), "preview": _one_line(res.answer),
+        "refused": is_refusal(res.answer), "preview": _one_line(res.answer), "answer": res.answer,
     })
 
     assert ok, (
@@ -80,4 +93,39 @@ def test_facts(case, answer, facts_rows):
         + (f"  FORBIDDEN: {forbidden}" if forbidden else "")
         + ("  (the answer is a refusal)" if is_refusal(res.answer) else "")
         + f"\n  question: {case.question}\n  answer: {res.answer}"
+    )
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c.id)
+def test_citations(case, answer, citation_rows):
+    """Answers cite real passages that hold the required facts; refusals cite nothing."""
+    res = answer(case.question)
+    nums = citation_numbers(res.answer)
+    refused = is_refusal(res.answer)
+    chunks = passages(res)
+    problems = []
+
+    if refused:
+        if nums:
+            problems.append(f"REFUSAL WITH CITATION {nums}")
+    else:
+        if not nums:
+            problems.append("NO CITATION")
+        invalid = [n for n in nums if not 1 <= n <= len(chunks)]
+        if invalid:
+            problems.append(f"INVALID {invalid} (only {len(chunks)} passages)")
+        uncited = uncited_parts(res, case.required_sources)
+        if uncited:
+            problems.append("UNCITED PART: " + "; ".join(" | ".join(p) for p in uncited))
+
+    cited = [f"[{n}] {chunks[n-1].metadata['doc_id']} | {chunks[n-1].metadata['section']}"
+             for n in nums if 1 <= n <= len(chunks)]
+    citation_rows.append({"id": case.id, "category": case.category, "ok": not problems, "refused": refused,
+                          "n_cited": len(nums), "precision": citation_precision(res, case.required_sources),
+                          "problems": problems, "cited": cited, "answer": res.answer})
+
+    assert not problems, (
+        f"{case.id} [{case.category}] " + " / ".join(problems)
+        + f"\n  question: {case.question}\n  answer: {res.answer}\n  cited:\n    "
+        + ("\n    ".join(cited) or "(none)")
     )

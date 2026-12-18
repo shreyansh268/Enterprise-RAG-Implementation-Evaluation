@@ -56,6 +56,8 @@ def per_case_checks(rows: dict) -> dict[str, dict[str, bool]]:
         checks.setdefault("refusal", {})[r["id"]] = r["ok"]
     for r in rows.get("facts", []):
         checks.setdefault("facts", {})[r["id"]] = r["ok"]
+    for r in rows.get("citations", []):
+        checks.setdefault("citations", {})[r["id"]] = r["ok"]
     return checks
 
 

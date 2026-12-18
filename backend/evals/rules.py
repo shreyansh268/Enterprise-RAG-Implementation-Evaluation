@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from types import SimpleNamespace
 
 from app.prompts import NO_ANSWER
+from app.rag import CITATION_RE
+from evals.metrics import source_matches
 
 
 def _norm(text: str) -> str:
@@ -56,3 +59,35 @@ def missing_terms(answer: str, must_contain: Sequence[Sequence[str]]) -> list:
 def forbidden_terms_found(answer: str, must_not_contain: Sequence[str]) -> list[str]:
     """Forbidden terms that DO appear in the answer."""
     return [t for t in must_not_contain if contains_term(answer, t)]
+
+
+# --- Citation checks --------------------------------------------------------------------------
+# The answer cites passages as [n]; [n] = the n-th chunk given to the LLM (RAGResponse.sources[n-1]).
+
+
+def citation_numbers(answer: str) -> list[int]:
+    """Every [n] in the answer, as written (including invalid ones such as [7] with only 5 passages)."""
+    return sorted({int(n) for n in CITATION_RE.findall(answer)})
+
+
+def passages(res) -> list:
+    """RAGResponse -> chunk-like objects (metadata + text), so L2's source_matches() works on them."""
+    return [SimpleNamespace(metadata={"doc_id": s.get("doc_id"), "section": s.get("section") or ""}, text=t)
+            for s, t in zip(res.sources, res.contexts)]
+
+
+def uncited_parts(res, requirements: Sequence[Sequence[str]]) -> list:
+    """Required parts with NO cited passage matching them (the fact may be stated, but not backed)."""
+    chunks = passages(res)
+    cited = [chunks[n - 1] for n in citation_numbers(res.answer) if 1 <= n <= len(chunks)]
+    return [part for part in requirements if not any(source_matches(c, src) for c in cited for src in part)]
+
+
+def citation_precision(res, requirements: Sequence[Sequence[str]]) -> float | None:
+    """Share of cited passages that hold a required fact. Report-only: an extra supporting citation isn't wrong."""
+    chunks = passages(res)
+    cited = [chunks[n - 1] for n in citation_numbers(res.answer) if 1 <= n <= len(chunks)]
+    if not cited or not requirements:
+        return None
+    hits = sum(any(source_matches(c, src) for part in requirements for src in part) for c in cited)
+    return hits / len(cited)

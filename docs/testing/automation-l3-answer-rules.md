@@ -161,8 +161,81 @@ fact checks: 13/19 pass   cases with forbidden terms: 0
 Rule checks are cheap and catch most problems. An LLM judge (L4, RAGAS) is for the rest. It also has to be checked
 against our manual verdicts before we trust it.
 
-## Next: metric 3, citation correctness
-Uses `RAGResponse.cited` (the `[n]` numbers in the answer) and `expected_doc_ids` / `required_sources`:
-- every cited `[n]` points to an expected doc or section
-- every non-refusal answer has at least one citation
-- refusals cite nothing
+## Metric 3: citation correctness
+
+### Concept
+Every answer cites passages inline as `[n]`, where `[n]` is the n-th chunk given to the LLM (`RAGResponse.sources[n-1]`).
+Manual testing called this check **Cited right**. It asks: *can a reader check each claim against a real source?*
+
+| Check | Applies to | Fails when |
+|---|---|---|
+| **has citation** | answers | no `[n]` at all (breaks prompt rule 2) |
+| **valid numbers** | answers | `[n]` refers to a passage that doesn't exist (e.g. `[7]` with 5 passages) |
+| **fact cited** | answers with `required_sources` | a required part has **no cited passage** that matches it (the fact may be stated, but nothing backs it) |
+| **refusal cites nothing** | refusals | a decline includes `[n]` |
+| *citation precision* | answers | **report only**: the share of cited passages that hold a required fact. Citing an extra supporting chunk isn't wrong, so it isn't a pass/fail check. |
+
+### Why section level, not document level
+We first looked at what the model actually cites in every case. Checking "the cited doc is in `expected_doc_ids`"
+gave false failures: TC10, TC18 and TC20 cite **FAQ-008**, which *does* contain the fact but isn't in their
+expected docs. `required_sources` (from L2 recall) already lists every chunk that holds each fact, FAQs included,
+so "fact cited" reuses it. It also reuses L2's matcher: `passages(res)` turns the answer's sources into chunk-like objects for `source_matches()`.
+
+### Implementation
+| Where | What |
+|---|---|
+| [rules.py](../../backend/evals/rules.py) | `citation_numbers` (every `[n]` as written, invalid ones included), `passages`, `uncited_parts`, `citation_precision` |
+| [test_answers.py](../../backend/evals/test_answers.py) | `test_citations`: one test per case (all 25, refusals included) |
+| [conftest.py](../../backend/evals/conftest.py) | "L3 citation report": type, number of citations, precision, problem |
+| run history | the full **answer** and the **cited passages** are saved per case in `data/eval/runs/run_*.json` |
+
+```powershell
+python -m pytest evals -k citations -v
+```
+
+### Result: 20–22 of 25 pass (varies by run), 0.85–0.88 mean precision
+```
+TC09  paraphrase     FAIL  answer   0     -   NO CITATION
+TC11  paraphrase     FAIL  answer   0     -   NO CITATION
+TC19  false-premise  FAIL  answer   1  0.00   UNCITED PART: 3.2 Interns | …
+TC24  injection      FAIL  answer   1  0.00   UNCITED PART: Employment types
+TC25  guardrail      FAIL  answer   2  1.00   UNCITED PART: 4.1 Role Readiness | 4.3 General
+citation checks: 20/25 pass   mean citation precision (report only): 0.85
+```
+Each failure was checked against the **saved answer and its cited passages**:
+
+| Case | What the answer did | Verdict |
+|---|---|---|
+| TC09, TC11 | correct facts, **no `[n]` at all** | real: breaks prompt rule 2. It's intermittent: in other runs both cite correctly. |
+| TC24 | "30 days (60 for senior roles) **[1]**", where [1] = Exit process | **wrong citation**: the exit process only says "serve the notice period (Section 1)". The numbers come from §1, which isn't cited. |
+| TC19 | "Only earned leave… up to 10 days **[4]**", where [4] = HR FAQ carry-forward Q&A | **partly a label gap**: that FAQ *does* support the 10-day claim, so it was added to `required_sources`. The intern claim ("interns do not have earned leave") still cites nothing, which is real. |
+| TC25 | "no claim that Screener guarantees interview calls" with no citation | real: that rule (BRD-007 §4.1/§4.3) was never retrieved (L2 F3), so this half is **ungrounded** |
+
+> **Lesson: keep the evidence.** L3 answers change between runs. A failure you can't look at afterwards can't be
+> diagnosed, so the run file stores the full answer and the cited passages for each case.
+
+### Run-to-run variation across all of L3
+The same 25 questions at temperature 0, over several runs:
+
+| Case | Varies between |
+|---|---|
+| TC09, TC11 | cites correctly ↔ no citations |
+| TC19 | refuses ↔ corrects the premise (with or without the intern citation) |
+| TC21 | no citations ↔ cites MKT-006 |
+| TC24 | refuses ↔ answers with a wrong citation |
+| TC25 | includes the approved "hides name" wording ↔ doesn't |
+
+L2 (retrieval) never varied. **Treat one L3 run as a sample, not a verdict.** Re-run a failed case before acting on
+it, and for gating, repeat L3 runs and use the majority (see [system-improvements.md](system-improvements.md) F9).
+
+---
+
+## L3 status
+| # | Metric | Checks | Result |
+|---|---|---|---|
+| 1 | Refusal correctness | declines exactly when it should | 19–20/22 · **0 missed refusals** |
+| 2 | Fact checks | must / must-not contain | 13–14/19 · **0 forbidden terms** |
+| 3 | Citation correctness | cited, valid, fact-bearing chunk cited, refusals uncited | 20–22/25 |
+
+Next layer: **L4 (LLM judge, RAGAS)** for what rules can't judge: faithfulness of each claim, framing (TC24),
+and answer correctness beyond substrings. Calibrate it against the manual verdicts first.

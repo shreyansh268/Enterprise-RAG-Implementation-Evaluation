@@ -12,7 +12,14 @@ import os
 import pytest
 
 from evals.dataset import load_cases
-from evals.metrics import doc_ids, first_relevant_rank, hit_at_k, reciprocal_rank
+from evals.metrics import (
+    doc_ids,
+    first_relevant_rank,
+    hit_at_k,
+    missing_requirements,
+    recall_at_k,
+    reciprocal_rank,
+)
 
 pytestmark = pytest.mark.eval
 
@@ -73,4 +80,36 @@ def test_mrr(retrieve):
     assert mrr >= MRR_THRESHOLD, (
         f"MRR@{K} {mrr:.3f} < {MRR_THRESHOLD}. Worst cases (id, RR): "
         + ", ".join(f"{cid}={rr:.2f}" for cid, rr in worst)
+    )
+
+
+# Section-level check for every case with `required_sources` (all 21 retrieval cases).
+# hit@k / MRR only check the DOCUMENT; a doc has many sections, so the chunk that actually holds
+# the fact can still be missing. Here every required part (the fact-bearing section or FAQ Q&A)
+# must be in the top-K, or the LLM can't answer (fully).
+#   1 part  -> "is the fact chunk in the top-K?" (section-level hit@k)
+#   2+ parts -> "is EVERY part in the top-K?"     (multi-hop completeness)
+RECALL_CASES = [c for c in RETRIEVAL_CASES if c.required_sources]
+
+
+def _show(chunks, k):
+    return "\n".join(f"    #{i} {c.score:.3f} {c.metadata.get('doc_id')} | {c.metadata.get('section')}"
+                     for i, c in enumerate(chunks[:k], start=1))
+
+
+@pytest.mark.parametrize("case", RECALL_CASES, ids=lambda c: c.id)
+def test_recall_at_k(case, retrieve, recall_rows):
+    """ALL required parts (doc or doc#section) must be in the top-K chunks."""
+    chunks = retrieve(case.question)
+    recall = recall_at_k(chunks, case.required_sources, K)
+    missing = missing_requirements(chunks, case.required_sources, K)
+
+    recall_rows.append({"id": case.id, "category": case.category, "k": K, "recall": recall,
+                        "parts": len(case.required_sources), "missing": missing})
+
+    assert recall == 1.0, (
+        f"{case.id} [{case.category}] recall@{K} = {recall:.2f}, "
+        f"missing {len(missing)}/{len(case.required_sources)} part(s): {[' | '.join(m) for m in missing]}\n"
+        f"  question: {case.question}\n"
+        f"  top-{K}:\n{_show(chunks, K)}"
     )

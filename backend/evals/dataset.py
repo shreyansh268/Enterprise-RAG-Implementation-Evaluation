@@ -3,11 +3,19 @@
 The CSV is the same file used for manual testing (data/eval/manual_test_cases.csv).
 Automation needs only the *machine-readable* columns:
 
-    id, category, persona, priority, question, expected_doc_ids
+    id, category, persona, priority, question, expected_doc_ids, required_sources
 
-`expected_doc_ids` is a ';'-separated list, e.g. "OLLY-HR-003;OLLY-FAQ-008".
-Any of the listed docs counts as a correct source. Leave it empty for cases with no
-correct source (negative / injection). Those are skipped by the retrieval tests.
+`expected_doc_ids` (hit@k, MRR): a ';'-separated list, e.g. "OLLY-HR-003;OLLY-FAQ-008".
+    ANY of the listed docs counts as a correct source. Leave it empty for cases with no
+    correct source (negative / injection). Those are skipped by the retrieval tests.
+
+`required_sources` (recall@k): what a COMPLETE answer needs. Only for multi-part questions.
+    '+' separates required parts (ALL must be retrieved).
+    '|' separates alternatives within one part (any one satisfies it).
+    Each source is `DOC-ID` (any chunk of the doc) or `DOC-ID#text` (a chunk of that doc whose
+    section or text contains `text`, e.g. a section name or an FAQ question).
+    e.g. "OLLY-WRK-004#Where we work | OLLY-FAQ-008#in-office day + OLLY-WRK-004#stand-up | OLLY-INT-005#stand-up"
+         = part 1: office day (policy section or FAQ);  part 2: stand-up rule in either doc.
 
 Override the file with the EVAL_CASES environment variable.
 """
@@ -23,6 +31,9 @@ from app.config import REPO_ROOT
 
 DEFAULT_CASES = REPO_ROOT / "data" / "eval" / "manual_test_cases.csv"
 
+# One required part = a tuple of alternative sources ("DOC-ID" or "DOC-ID#section text").
+Requirement = tuple[str, ...]
+
 
 @dataclass(frozen=True)
 class Case:
@@ -32,10 +43,21 @@ class Case:
     priority: str
     question: str
     expected_doc_ids: tuple[str, ...]
+    required_sources: tuple[Requirement, ...] = ()
 
 
 def cases_path() -> Path:
     return Path(os.environ.get("EVAL_CASES", DEFAULT_CASES))
+
+
+def parse_required_sources(text: str) -> tuple[Requirement, ...]:
+    """'A + B | C' -> (('A',), ('B', 'C'))"""
+    parts = []
+    for part in text.split("+"):
+        alternatives = tuple(s.strip() for s in part.split("|") if s.strip())
+        if alternatives:
+            parts.append(alternatives)
+    return tuple(parts)
 
 
 def load_cases(path: Path | None = None) -> list[Case]:
@@ -52,6 +74,7 @@ def load_cases(path: Path | None = None) -> list[Case]:
                 priority=row["priority"].strip(),
                 question=row["question"].strip(),
                 expected_doc_ids=tuple(d.strip() for d in row["expected_doc_ids"].split(";") if d.strip()),
+                required_sources=parse_required_sources(row.get("required_sources") or ""),
             )
             for row in csv.DictReader(f)
             if row.get("id", "").strip()

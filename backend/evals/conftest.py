@@ -6,7 +6,7 @@ as an argument (e.g. `def test_x(retrieve): ...`) and pytest passes it in.
 - retriever  one real Retriever (HF embeddings + Pinecone) for the whole session
 - retrieve   question -> ranked chunks, cached, so several tests on the same question
              cost a single embedding + search call
-- l2_rows    collects per-case results; printed as a table at the end of the run
+- l2_rows / recall_rows   collect per-case results; printed as tables at the end of the run
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from app.retriever import Retriever
 FETCH_K = 10
 
 _L2_ROWS: list[dict] = []
+_RECALL_ROWS: list[dict] = []
 
 
 @pytest.fixture(scope="session")
@@ -53,11 +54,24 @@ def l2_rows():
     return _L2_ROWS
 
 
+@pytest.fixture(scope="session")
+def recall_rows():
+    return _RECALL_ROWS
+
+
 def pytest_terminal_summary(terminalreporter):
-    """Print a per-case retrieval table after the run."""
+    """Print per-case retrieval tables after the run."""
+    w = terminalreporter.write_line
+    if _RECALL_ROWS:
+        terminalreporter.section("L2 recall report (section level)")
+        for r in sorted(_RECALL_ROWS, key=lambda r: r["id"]):
+            missing = "; ".join(" | ".join(m) for m in r["missing"]) or "-"
+            w(f"{r['id']:<6}{r['category']:<15}recall@{r['k']} = {r['recall']:.2f} "
+              f"({r['parts']} parts)  missing: {missing}")
+        mean = sum(r["recall"] for r in _RECALL_ROWS) / len(_RECALL_ROWS)
+        w(f"\nmean recall@{_RECALL_ROWS[0]['k']}: {mean:.2f}")
     if not _L2_ROWS:
         return
-    w = terminalreporter.write_line
     terminalreporter.section("L2 retrieval report")
     w(f"{'case':<6}{'category':<15}{'rank':>5}{'top1 score':>12}  expected -> top-3 retrieved")
     for r in sorted(_L2_ROWS, key=lambda r: r["id"]):

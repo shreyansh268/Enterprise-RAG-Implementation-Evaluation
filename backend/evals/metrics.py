@@ -44,3 +44,43 @@ def reciprocal_rank(ranked_doc_ids: Sequence[str], expected: Iterable[str], k: i
     if rank is None or (k is not None and rank > k):
         return 0.0
     return 1.0 / rank
+
+
+# --- Recall: did we retrieve EVERYTHING a complete answer needs? ---------------------------
+#
+# hit@k and MRR stop at the first relevant chunk. For "How does intern leave compare with
+# full-time leave?" that is not enough: the answer needs §3.1 AND §3.2. If only §3.2 comes
+# back, the LLM can answer half the question at best.
+#
+#   recall@k = (required parts found in the top-k) / (required parts)
+
+
+def source_matches(chunk, source: str) -> bool:
+    """`DOC-ID` matches any chunk of that doc.
+    `DOC-ID#text` also needs `text` in the chunk's section or text (case-insensitive).
+
+    Chunk text starts with its header ("Doc > Section > Subsection"), so `#3.2 Interns` targets a
+    section, and `#in-office day` targets one FAQ Q&A (all FAQ chunks share one section name).
+    """
+    doc_id, _, needle = source.partition("#")
+    m = chunk.metadata
+    if m.get("doc_id") != doc_id.strip():
+        return False
+    if not needle.strip():
+        return True
+    haystack = f"{m.get('section', '')}\n{getattr(chunk, 'text', '')}".lower()
+    return needle.strip().lower() in haystack
+
+
+def missing_requirements(chunks: Sequence, requirements: Sequence[Sequence[str]], k: int) -> list:
+    """The required parts NOT satisfied by any of the top-k chunks."""
+    top = list(chunks)[:k]
+    return [req for req in requirements
+            if not any(source_matches(c, src) for c in top for src in req)]
+
+
+def recall_at_k(chunks: Sequence, requirements: Sequence[Sequence[str]], k: int) -> float:
+    """Fraction of required parts found in the top-k chunks (1.0 = complete context)."""
+    if not requirements:
+        return 1.0
+    return 1 - len(missing_requirements(chunks, requirements, k)) / len(requirements)

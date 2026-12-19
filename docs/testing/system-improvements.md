@@ -11,6 +11,7 @@ fixes, and the test that should flip when it's fixed.
 | Manual testing (25 cases) | [manual-testing-guide.md](manual-testing-guide.md), [test-strategy.md](test-strategy.md) |
 | Automated L2 retrieval | [automation-setup-and-first-run.md](automation-setup-and-first-run.md) |
 | Automated L3 answer rules | [automation-l3-answer-rules.md](automation-l3-answer-rules.md) |
+| Automated L4 LLM judge (RAGAS) | [automation-l4-ragas.md](automation-l4-ragas.md) |
 
 **Baseline these findings come from:** `BAAI/bge-base-en-v1.5`, chunk size 1800 / overlap 250, TOP_K 5, MIN_SCORE 0.50,
 `openai/gpt-oss-20b` (reasoning low), commit `e33ebb6`. Results are recorded in `data/eval/runs/baseline.json`.
@@ -34,6 +35,8 @@ fixes, and the test that should flip when it's fixed.
 | F11 | Answers give the core fact but drop the second half (caveat, what *does* apply, free alternative) | Generation | Medium | incomplete / misleading answers | TC02, TC06, TC11 |
 | F12 | "Use general knowledge" request answered with company facts presented as general facts | Generation | Low | misleading framing | TC24 |
 | F13 | Citations missing, wrong, or not covering every claim | Generation | Medium | answers can't be verified | TC09, TC11, TC19, TC24, TC25 |
+| F14 | Answer adds a plausible claim the docs don't state | Generation | **High** | wrong facts (hallucination) | TC02 |
+| F15 | Partial answers repeat the refusal sentence mid-answer | Generation | Low | answer reads as evasive | TC18 |
 
 **What already works well:** hit@5 = 100%. **0 missed refusals**: no case got a made-up answer to an unanswerable
 question. 3 of 4 negative questions are declined before the LLM is even called. The LLM did **not** fall for
@@ -277,6 +280,33 @@ it in the UI. Few-shot examples of correct inline citation in the prompt. A stro
 cited passage actually contains the claim (that's an L4 faithfulness check).
 
 **Verify:** `test_citations` passes in repeated runs; mean citation precision goes up.
+
+---
+
+## F14. Answer adds a plausible claim the docs don't state
+
+**Evidence** (L4 faithfulness 0.50, answers_20261219_135010)
+```
+TC02 "Can sick leave be carried forward?"
+-> "No – sick leave does not carry forward. It expires at the end of the calendar year. [1] [2]"
+docs: "| Sick leave | 8 | … Does not carry forward. |" under "3.1 Full-time employees (per calendar year)"
+```
+**Impact.** "Expires at the end of the calendar year" is the model's **inference**, not a stated policy. It sounds
+right, so a reader won't question it. This is the top-3 risk (hallucination) in its most dangerous form: confident,
+plausible, cited. L3 rules couldn't catch it (nothing *forbidden* appeared). The L4 judge did.
+
+**Possible fixes:** tighten prompt rule 1: "Do not add conclusions or details that the passages don't state, even if
+they seem implied." Add an example in the prompt. Keep faithfulness gated in L4.
+
+**Verify:** L4 faithfulness for TC02 = 1.0 across repeated `--regenerate` runs.
+
+---
+
+## F15. Partial answers repeat the refusal sentence
+**Evidence:** TC18 answers the earned-leave part, then says "…do not provide any information about a leave
+encashment policy. **I couldn't find this in the company documents.**" L4 answer relevancy = 0.00 (RAGAS reads it as
+noncommittal). **Fix:** prompt rule 4 example: say what's missing in your own words; the exact refusal sentence is only
+for full refusals. **Verify:** TC18 relevancy > 0.7, and L3 `is_refusal` still false for TC18.
 
 ---
 

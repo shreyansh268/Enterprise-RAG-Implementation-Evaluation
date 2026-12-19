@@ -12,6 +12,10 @@ as an argument (e.g. `def test_x(retrieve): ...`) and pytest passes it in.
 - l2_rows / recall_rows / threshold_rows / l3_rows / aggregates
              collect results; printed as tables at the end, then the whole run is saved to
              data/eval/runs/ and compared with the baseline (see evals/runs.py)
+- l4_scores  L4 RAGAS scores for the saved answers (opt-in: `pytest evals -m l4`)
+
+Options:  --regenerate  fetch new answers for L4 (else reuse data/eval/answers/LATEST)
+          --rescore     judge the saved answers again (else reuse the saved scores)
 """
 
 from __future__ import annotations
@@ -36,6 +40,34 @@ _THRESHOLD_ROWS: list[dict] = []
 _FACTS_ROWS: list[dict] = []
 _CITATION_ROWS: list[dict] = []
 _AGGREGATES: dict = {}
+_L4: dict = {}
+
+
+def pytest_addoption(parser):
+    parser.addoption("--regenerate", action="store_true", default=False,
+                     help="L4: generate fresh RAG answers instead of reusing the saved answers file")
+    parser.addoption("--rescore", action="store_true", default=False,
+                     help="L4: run the RAGAS judge again even if scores for these answers exist")
+
+
+def pytest_collection_modifyitems(config, items):
+    """L4 costs judge calls: run it only when asked for with `-m l4`."""
+    if "l4" in (config.getoption("-m") or ""):
+        return
+    skip = pytest.mark.skip(reason="L4 (RAGAS judge) is opt-in: run `pytest evals -m l4`")
+    for item in items:
+        if "l4" in item.keywords:
+            item.add_marker(skip)
+
+
+@pytest.fixture(scope="session")
+def l4_scores(request, settings):
+    if not settings.hf_token:
+        pytest.skip("HF_TOKEN missing in .env")
+    from evals.ragas_judge import load_or_score
+    payload = load_or_score(request.config.getoption("--regenerate"), request.config.getoption("--rescore"))
+    _L4.update(payload)
+    return payload
 
 
 @pytest.fixture(scope="session")
@@ -151,6 +183,22 @@ def _report_citations(w):
     w(f"\ncitation checks: {ok}/{len(_CITATION_ROWS)} pass   mean citation precision (report only): {mean}")
 
 
+def _report_l4(w):
+    from evals.ragas_judge import METRICS
+    short = {"faithfulness": "faith", "answer_relevancy": "relev", "factual_correctness": "fact_corr",
+             "context_recall": "ctx_rec", "context_precision": "ctx_prec"}
+    w(f"answers: {_L4['answers_file']}   judge: {_L4['judge']}   ragas {_L4['ragas_version']}")
+    w(f"{'case':<6}{'category':<15}{'type':<9}" + "".join(f"{short[m]:>11}" for m in METRICS))
+    for r in _L4["rows"]:
+        cells = []
+        for m in METRICS:
+            v = r["scores"].get(m)
+            cells.append("ERR" if m in r["errors"] else ("-" if v is None else f"{v:.2f}"))
+        w(f"{r['id']:<6}{r['category']:<15}{'answer' if r['answered'] else 'refusal':<9}" + "".join(f"{c:>11}" for c in cells))
+    w("mean" + " " * 26 + "".join(f"{(_L4['summary'][m]['mean'] or 0):>11.2f}" for m in METRICS))
+    w("('-' = not applicable: refusals have no claims; confidential/ambiguous cases have no clean reference)")
+
+
 def _report_threshold(w):
     w(f"{'case':<6}{'category':<15}{'kind':<10}{'top1':>7}{'MIN':>7}{'margin':>9}")
     for r in sorted(_THRESHOLD_ROWS, key=lambda r: (r["kind"], r["margin"])):
@@ -187,6 +235,9 @@ def _report_l2(w):
 def pytest_terminal_summary(terminalreporter):
     """Print per-metric tables, then save the run and compare it with the baseline."""
     w = terminalreporter.write_line
+    if _L4:
+        terminalreporter.section("L4 RAGAS report")
+        _report_l4(w)
     for rows, title, fn in [(_L3_ROWS, "L3 refusal report", _report_l3),
                             (_FACTS_ROWS, "L3 fact-check report", _report_facts),
                             (_CITATION_ROWS, "L3 citation report", _report_citations),

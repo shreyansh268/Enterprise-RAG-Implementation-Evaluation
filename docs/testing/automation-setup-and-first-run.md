@@ -12,7 +12,7 @@ Where this fits ([test-strategy.md](test-strategy.md), path to automation):
 | L1 | Unit tests (chunker, prompt, metrics) | ✅ `pytest` |
 | **L2** | **Retrieval: hit@k, MRR, recall, thresholds** | **✅ done** (hit@k, MRR, recall@k, section MRR, MIN_SCORE thresholds, run history) |
 | L3 | Rules: refusal string, must/must-not contain, citations | ✅ 3 of 3 ([doc](automation-l3-answer-rules.md)) |
-| L4 | LLM judge (RAGAS) | later |
+| L4 | LLM judge (RAGAS) | 🟡 first run + calibration ([doc](automation-l4-ragas.md)) |
 
 ---
 

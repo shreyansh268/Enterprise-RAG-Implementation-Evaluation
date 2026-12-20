@@ -120,6 +120,9 @@ judge errors: 0
 > another. Each metric is a separate instrument, and its failures here came from **our references**, not from the
 > answers.
 
+For the full list of where RAGAS falls short, including refusals and the `evaluate()` comparison, see
+[RAGAS limitations as a RAG testing tool](ragas-limitations.md).
+
 ### Gates (provisional, in [test_ragas.py](../../backend/evals/test_ragas.py))
 | Metric | Baseline mean | Gate | Status |
 |---|---|---|---|

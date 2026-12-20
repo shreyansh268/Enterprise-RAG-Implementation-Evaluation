@@ -5,7 +5,8 @@ Run (from backend/):
     pytest evals -m l4 -s --rescore           judge the same answers again
     pytest evals -m l4 -s --regenerate        fetch NEW answers from the RAG system, then judge them
 
-Answers come from evals/generate.py, scores from evals/ragas_judge.py (judge: Qwen2.5-72B-Instruct).
+Answers come from evals/generate.py, scores from evals/ragas_judge.py (default judge: Qwen2.5-72B-Instruct;
+pick another with --judge / --judge-* options, see evals/judge_config.py).
 A plain `pytest evals` skips this file.
 
 Gates are on the MEAN of each metric (like MRR): single judge scores are noisy, a falling average is

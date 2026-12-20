@@ -2,9 +2,9 @@
 
     answers file (evals/generate.py)  ->  RAGAS metrics (judge LLM)  ->  scores file  ->  test gates / calibration
 
-Judge: Qwen/Qwen2.5-72B-Instruct via the HF router (OpenAI-compatible), temperature 0, JSON mode.
+Judge: Qwen/Qwen2.5-72B-Instruct via the HF router (OpenAI-compatible), temperature 0, JSON mode by default.
 It must NOT be the model under test (gpt-oss-20b): models tend to rate their own outputs higher.
-Override with EVAL_JUDGE_MODEL.
+Pick another judge / inference options with --judge, --judge-temperature, ... (see evals/judge_config.py).
 
 Metrics (RAGAS 0.4 "collections" API) and which cases each one scores:
 
@@ -20,7 +20,7 @@ Metrics (RAGAS 0.4 "collections" API) and which cases each one scores:
 Not applicable -> None (never 0): a refusal has no claims to check, and confidential/ambiguous cases
 (expect_refusal empty) have no clean reference answer.
 
-Scores are cached per (answers file, judge):  data/eval/l4/scores_<answers>__<judge>.json
+Scores are cached per (answers file, judge config):  data/eval/l4/scores_<answers>__<judge tag>.json
 Re-score the same answers with --rescore / EVAL_RESCORE=true (e.g. to measure judge variance).
 """
 
@@ -35,7 +35,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import instructor
 from openai import AsyncOpenAI
 from ragas.embeddings.base import BaseRagasEmbedding
 from ragas.llms.base import llm_factory
@@ -51,12 +50,14 @@ from app.config import REPO_ROOT, get_settings
 from app.embeddings import Embedder
 from evals.dataset import load_cases, load_references, per_dataset
 from evals.generate import load_or_generate
+from evals.judge_config import check_not_model_under_test, judge_config
 from evals.rules import is_refusal
 
-JUDGE_MODEL = os.environ.get("EVAL_JUDGE_MODEL", "Qwen/Qwen2.5-72B-Instruct")
+JUDGE = judge_config()          # model, provider and inference options (env / --judge* flags)
+JUDGE_MODEL = JUDGE.route       # "org/model" or "org/model:provider", as sent to the HF router
 SCORES_DIR = per_dataset(REPO_ROOT / "data" / "eval" / "l4")
-CONCURRENCY = int(os.environ.get("EVAL_JUDGE_CONCURRENCY", "4"))
-TIMEOUT_S = 180
+CONCURRENCY = JUDGE.concurrency
+TIMEOUT_S = JUDGE.timeout_s
 
 METRICS = ["faithfulness", "answer_relevancy", "factual_correctness", "context_recall", "context_precision"]
 
@@ -77,8 +78,10 @@ class BGEEmbeddings(BaseRagasEmbedding):
 
 def build_metrics() -> dict:
     s = get_settings()
+    check_not_model_under_test(JUDGE, s.llm_model)
     client = AsyncOpenAI(base_url=s.llm_base_url, api_key=s.hf_token, timeout=TIMEOUT_S)
-    llm = llm_factory(JUDGE_MODEL, client=client, mode=instructor.Mode.JSON, temperature=0.0, max_tokens=4096)
+    llm = llm_factory(JUDGE_MODEL, client=client, mode=JUDGE.instructor_mode,
+                      temperature=JUDGE.temperature, max_tokens=JUDGE.max_tokens)
     return {
         "faithfulness": Faithfulness(llm=llm),
         "answer_relevancy": AnswerRelevancy(llm=llm, embeddings=BGEEmbeddings()),
@@ -147,7 +150,7 @@ async def _score_all(records: list[dict], references: dict, log=print) -> list[d
 
 
 def scores_path(answers_path: Path) -> Path:
-    return SCORES_DIR / f"scores_{answers_path.stem}__{JUDGE_MODEL.split('/')[-1]}.json"
+    return SCORES_DIR / f"scores_{answers_path.stem}__{JUDGE.tag()}.json"
 
 
 def _flag(name: str, value: bool | None) -> bool:
@@ -166,10 +169,11 @@ def load_or_score(regenerate: bool | None = None, rescore: bool | None = None, l
         return payload
 
     references = load_references()
-    log(f"scoring {len(records)} answers with judge {JUDGE_MODEL} (concurrency {CONCURRENCY})...")
+    log(f"scoring {len(records)} answers with judge {JUDGE.describe()}...")
     t0 = time.perf_counter()
     rows = asyncio.run(_score_all(records, references, log))
-    payload = {"answers_file": answers_path.name, "judge": JUDGE_MODEL, "ragas_version": _ragas_version(),
+    payload = {"answers_file": answers_path.name, "judge": JUDGE_MODEL, "judge_config": JUDGE.as_dict(),
+               "ragas_version": _ragas_version(),
                "scored_at": datetime.now().isoformat(timespec="seconds"),
                "duration_s": round(time.perf_counter() - t0, 1), "rows": rows, "summary": summarize(rows)}
     SCORES_DIR.mkdir(parents=True, exist_ok=True)

@@ -43,7 +43,7 @@ from app.config import get_settings  # noqa: E402
 from app.embeddings import Embedder  # noqa: E402
 from evals.dataset import load_references  # noqa: E402
 from evals.generate import load_or_generate  # noqa: E402
-from evals.ragas_judge import JUDGE_MODEL, METRICS, SCORES_DIR, TIMEOUT_S, scores_path  # noqa: E402
+from evals.ragas_judge import JUDGE, JUDGE_MODEL, METRICS, SCORES_DIR, TIMEOUT_S, scores_path  # noqa: E402
 
 # evaluate() names its result columns after metric.name; map them to our names
 COLUMN_TO_METRIC = {
@@ -94,14 +94,15 @@ def build_dataset(records: list[dict], references: dict) -> EvaluationDataset:
 def run_evaluate(records: list[dict], references: dict) -> pd.DataFrame:
     s = get_settings()
     llm = LangchainLLMWrapper(ChatOpenAI(model=JUDGE_MODEL, base_url=s.llm_base_url, api_key=s.hf_token,
-                                         temperature=0.0, max_tokens=4096, timeout=TIMEOUT_S))
+                                         temperature=JUDGE.temperature, max_tokens=JUDGE.max_tokens,
+                                         timeout=TIMEOUT_S))
     emb = LangchainEmbeddingsWrapper(BGELangchain())
     metrics = [Faithfulness(), ResponseRelevancy(), FactualCorrectness(mode="recall"),
                LLMContextRecall(), LLMContextPrecisionWithReference()]
     dataset = build_dataset(records, references)
     print(f"evaluate(): {len(dataset)} samples x {len(metrics)} metrics with {JUDGE_MODEL}")
     result = evaluate(dataset, metrics=metrics, llm=llm, embeddings=emb,
-                      run_config=RunConfig(max_workers=4, timeout=TIMEOUT_S, max_retries=3))
+                      run_config=RunConfig(max_workers=JUDGE.concurrency, timeout=TIMEOUT_S, max_retries=3))
     df = result.to_pandas()
     df.insert(0, "id", [r["id"] for r in records])
     return df.rename(columns=COLUMN_TO_METRIC)
@@ -148,7 +149,7 @@ def main() -> None:
         sys.exit(f"no L4 scores for {answers_path.name}; run `python -m evals.ragas_judge` first")
     ours = json.loads(ours_path.read_text(encoding="utf-8"))
 
-    out = SCORES_DIR / f"evaluate_{answers_path.stem}__{JUDGE_MODEL.split('/')[-1]}.csv"
+    out = SCORES_DIR / f"evaluate_{answers_path.stem}__{JUDGE.tag()}.csv"
     if out.exists() and not args.rerun:
         print(f"reusing evaluate() results: {out.name}  (pass --rerun to judge again)")
         df = pd.read_csv(out)

@@ -64,6 +64,39 @@ python -m pytest evals -m l4 -s --rescore    # same answers, judged again
 `--regenerate` can also be set with `$env:EVAL_REGENERATE = "true"`, and `--rescore` with `$env:EVAL_RESCORE = "true"`.
 A plain `pytest evals` **skips** L4 (`pytest_collection_modifyitems` in conftest adds a skip unless `-m l4`).
 
+### Choosing the judge and its inference options
+The judge is configurable ([judge_config.py](../../backend/evals/judge_config.py)). Every judge is called through the HF router, so there's no extra API key. The default is **Qwen2.5-72B**.
+
+```powershell
+python -m evals judges                                   # aliases + the judge config in effect
+python -m evals l4 --judge llama70b                      # another judge (its own scores cache)
+python -m evals l4 --judge openai/gpt-oss-120b:cerebras  # any router model, pinned to a provider
+python -m evals l4 --judge gemma27b --judge-max-tokens 8192 --judge-mode tools
+```
+
+| Option | Flag / env var | Default | Notes |
+|---|---|---|---|
+| model | `--judge` / `EVAL_JUDGE` | `qwen72b` | alias, `org/model` or `org/model:provider` |
+| provider | `--judge-provider` / `EVAL_JUDGE_PROVIDER` | router default | e.g. `deepinfra`, `groq`, `cerebras`, or `fastest` / `cheapest` |
+| temperature | `--judge-temperature` / `EVAL_JUDGE_TEMPERATURE` | 0.0 | keep 0 for repeatable scores |
+| max tokens | `--judge-max-tokens` / `EVAL_JUDGE_MAX_TOKENS` | 4096 | raise it if replies are cut off (`IncompleteOutputException`) |
+| output mode | `--judge-mode` / `EVAL_JUDGE_MODE` | `json` | `json`, `md_json` or `tools`: how structured output is requested |
+| timeout | `--judge-timeout` / `EVAL_JUDGE_TIMEOUT` | 180 s | per judge call |
+| concurrency | `--judge-concurrency` / `EVAL_JUDGE_CONCURRENCY` | 4 | judge calls in flight at once |
+
+| Alias | Model |
+|---|---|
+| `qwen72b` (default) | Qwen/Qwen2.5-72B-Instruct |
+| `llama70b` | meta-llama/Llama-3.3-70B-Instruct |
+| `gpt-oss-120b` | openai/gpt-oss-120b |
+| `qwen3-235b` | Qwen/Qwen3-235B-A22B-Instruct-2507 |
+| `gemma27b` | google/gemma-3-27b-it |
+
+- **Separate caches per judge.** Scores are cached for each combination of answers file and judge config: model, provider, temperature, max tokens and mode. A different judge or option gets its own file, with a short hash in the name, so scores from two judges are never mixed. The default judge keeps its original file name, so existing scores are still reused.
+- **The model under test can't judge itself.** `--judge openai/gpt-oss-20b` stops before anything runs, because models tend to rate their own answers higher.
+- **Calibrate a new judge before you trust its gates.** The thresholds in `test_ragas.py` were set from Qwen's scores. Run `python -m evals.calibrate` with the same `EVAL_JUDGE` set to compare the new judge with the manual verdicts.
+- **Smoke test (TC05 faithfulness, one call each):** Llama-3.3-70B, gpt-oss-120b (Cerebras) and Gemma-3-27B all returned 1.0, matching Qwen.
+
 ---
 
 ## 3. Step 0: judge smoke test

@@ -55,6 +55,9 @@ def pytest_addoption(parser):
                      help="L4: run the RAGAS judge again even if scores for these answers exist")
     parser.addoption("--cases", default=None,
                      help="dataset: gold (default), silver, or a CSV path. Overrides the EVAL_CASES env var")
+    from evals.judge_config import PYTEST_FLAGS
+    for flag, env in PYTEST_FLAGS.items():
+        parser.addoption(flag, default=None, help=f"L4 judge option (same as {env}); see evals/judge_config.py")
 
 
 def pytest_configure(config):
@@ -66,6 +69,15 @@ def pytest_configure(config):
             os.environ["EVAL_CASES"] = str(resolve_cases(choice))
         except FileNotFoundError as e:
             raise pytest.UsageError(str(e)) from None
+    from evals.judge_config import PYTEST_FLAGS, check_not_model_under_test, judge_config
+    for flag, env in PYTEST_FLAGS.items():
+        value = config.getoption(flag, default=None)
+        if value is not None:
+            os.environ[env] = str(value)
+    try:  # fail fast on a bad alias / mode / self-judging, before any answers are generated
+        check_not_model_under_test(judge_config(), get_settings().llm_model)
+    except ValueError as e:
+        raise pytest.UsageError(str(e)) from None
 
 
 def pytest_report_header(config):
@@ -344,7 +356,7 @@ def _run_summary(terminalreporter, run_path) -> list[str]:
                      f"in {_dur(_RUN['l3_seconds'])} (not saved; L4 uses its own answers file)")
 
     if _L4:
-        from evals.ragas_judge import JUDGE_MODEL, METRICS  # only when L4 ran (importing RAGAS is slow)
+        from evals.ragas_judge import JUDGE, JUDGE_MODEL, METRICS  # only when L4 ran (importing RAGAS is slow)
         run = _L4.get("_run", {})
         ans = run.get("answers", {})
         if ans.get("action") == "generated":
@@ -359,7 +371,8 @@ def _run_summary(terminalreporter, run_path) -> list[str]:
         scored = sum(1 for r in rows if any(v is not None for v in r["scores"].values()))
         judge = f"{attempted} judge calls, {errors} failed, {scored}/{len(rows)} cases got a score"
         if run.get("scores_action") == "judged":
-            lines.append(f"{'L4 scores':<14} JUDGED now by {JUDGE_MODEL}: {judge}, took {_dur(_L4.get('duration_s', 0))}")
+            lines.append(f"{'L4 scores':<14} JUDGED now: {judge}, took {_dur(_L4.get('duration_s', 0))}")
+            lines.append(f"{'judge':<14} {JUDGE.describe()}")
         else:
             lines.append(f"{'L4 scores':<14} REUSED, no judge calls this run  <- --rescore to judge again")
             lines.append(f"{'':<14} (judged {(_L4.get('scored_at') or '?').replace('T', ' ')} by {_L4.get('judge', JUDGE_MODEL)} "

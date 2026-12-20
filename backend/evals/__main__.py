@@ -2,13 +2,18 @@
 
     layer     l2 | l3 | l4 | all (l2 + l3 + l4) | unit
     dataset   gold (default) | silver | path/to/cases.csv
-    extra     passed straight to pytest, e.g. --rescore, --regenerate, -k TC05
+    extra     passed straight to pytest, e.g. --rescore, --regenerate, -k TC05,
+              or L4 judge options: --judge llama70b, --judge-max-tokens 8192, ... (see evals/judge_config.py)
+
+    python -m evals judges              list judge aliases and the judge config in effect
 
 Examples (from backend/, venv active):
     python -m evals l2                  L2 retrieval on gold
     python -m evals l4 silver           L4 RAGAS on silver (reuses saved answers + scores)
     python -m evals l4 silver --rescore judge the saved silver answers again
     python -m evals all silver          L2 + L3 + L4 on silver
+    python -m evals l4 --judge llama70b judge gold answers with Llama-3.3-70B (own scores cache)
+    python -m evals l4 --judge openai/gpt-oss-120b:cerebras --judge-max-tokens 8192
     python -m evals unit                unit tests (no network)
 
 It prints the full pytest command it runs, so you can always see what happened.
@@ -32,6 +37,10 @@ LAYERS = {
 
 
 def main(argv: list[str]) -> int:
+    if argv and argv[0].lower() == "judges":
+        from evals.judge_config import print_judges
+        print_judges()
+        return 0
     if not argv or argv[0] in ("-h", "--help") or argv[0].lower() not in LAYERS:
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 2

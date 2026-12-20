@@ -1,0 +1,52 @@
+"""Short commands for the eval suite: python -m evals <layer> [dataset] [extra pytest options]
+
+    layer     l2 | l3 | l4 | all (l2 + l3 + l4) | unit
+    dataset   gold (default) | silver | path/to/cases.csv
+    extra     passed straight to pytest, e.g. --rescore, --regenerate, -k TC05
+
+Examples (from backend/, venv active):
+    python -m evals l2                  L2 retrieval on gold
+    python -m evals l4 silver           L4 RAGAS on silver (reuses saved answers + scores)
+    python -m evals l4 silver --rescore judge the saved silver answers again
+    python -m evals all silver          L2 + L3 + L4 on silver
+    python -m evals unit                unit tests (no network)
+
+It prints the full pytest command it runs, so you can always see what happened.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parent.parent
+
+LAYERS = {
+    "l2": ["evals/test_retrieval.py", "-m", "eval"],
+    "l3": ["evals/test_answers.py", "-m", "eval"],
+    "l4": ["evals/test_ragas.py", "-m", "l4"],
+    "all": ["evals", "-m", "eval or l4"],
+    "unit": ["tests"],
+}
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help") or argv[0].lower() not in LAYERS:
+        print(__doc__)
+        return 0 if argv and argv[0] in ("-h", "--help") else 2
+    layer, rest = argv[0].lower(), argv[1:]
+    cmd = [sys.executable, "-m", "pytest", *LAYERS[layer]]
+    if layer != "unit":
+        dataset = "gold"
+        if rest and not rest[0].startswith("-"):
+            dataset, rest = rest[0], rest[1:]
+        cmd += ["-s", "--cases", dataset]
+    cmd += rest
+    shown = " ".join(f'"{a}"' if " " in a else a for a in ["python", *cmd[1:]])
+    print(f"> {shown}\n", flush=True)
+    return subprocess.call(cmd, cwd=BACKEND)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

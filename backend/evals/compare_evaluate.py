@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import csv
 import json
 import sys
 import warnings
@@ -40,8 +39,9 @@ from ragas.metrics import (  # noqa: E402  (legacy metric classes, the ones eval
     ResponseRelevancy,
 )
 
-from app.config import REPO_ROOT, get_settings  # noqa: E402
+from app.config import get_settings  # noqa: E402
 from app.embeddings import Embedder  # noqa: E402
+from evals.dataset import load_references  # noqa: E402
 from evals.generate import load_or_generate  # noqa: E402
 from evals.ragas_judge import JUDGE_MODEL, METRICS, SCORES_DIR, TIMEOUT_S, scores_path  # noqa: E402
 
@@ -153,8 +153,7 @@ def main() -> None:
         print(f"reusing evaluate() results: {out.name}  (pass --rerun to judge again)")
         df = pd.read_csv(out)
     else:
-        with open(REPO_ROOT / "data" / "eval" / "manual_test_cases.csv", encoding="utf-8-sig") as f:
-            references = {r["id"]: r["reference_answer"] for r in csv.DictReader(f)}
+        references = load_references()
         df = run_evaluate(records, references)
         SCORES_DIR.mkdir(parents=True, exist_ok=True)
         df.to_csv(out, index=False)

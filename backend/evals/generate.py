@@ -29,9 +29,9 @@ from pathlib import Path
 
 from app.config import REPO_ROOT, get_settings
 from app.rag import RAG
-from evals.dataset import load_cases
+from evals.dataset import load_cases, per_dataset
 
-ANSWERS_DIR = Path(os.environ.get("EVAL_ANSWERS_DIR", REPO_ROOT / "data" / "eval" / "answers"))
+ANSWERS_DIR = per_dataset(Path(os.environ.get("EVAL_ANSWERS_DIR", REPO_ROOT / "data" / "eval" / "answers")))
 LATEST = ANSWERS_DIR / "LATEST"
 
 
@@ -79,15 +79,24 @@ def generate(log=print) -> Path:
     return path
 
 
+# What the last load_or_generate() call did, for the run summary: action, file, seconds.
+LAST_STATUS: dict = {}
+
+
 def load_or_generate(regenerate: bool | None = None, log=print) -> tuple[Path, list[dict]]:
     """Reuse the LATEST answers file unless regeneration is requested (or none exists yet)."""
+    t0 = time.perf_counter()
     path = None if regenerate_requested(regenerate) else latest_path()
     if path is None:
         log("generating answers (this calls the RAG LLM once per case)...")
         path = generate(log)
+        action = "generated"
     else:
         log(f"reusing answers: {path.name}  (pass --regenerate to fetch new ones)")
-    return path, read_answers(path)
+        action = "reused"
+    records = read_answers(path)
+    LAST_STATUS.update(action=action, file=path.name, n=len(records), seconds=time.perf_counter() - t0)
+    return path, records
 
 
 def main() -> None:

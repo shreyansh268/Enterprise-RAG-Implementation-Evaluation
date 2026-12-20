@@ -20,8 +20,9 @@ from datetime import datetime
 from pathlib import Path
 
 from app.config import REPO_ROOT
+from evals.dataset import per_dataset
 
-RUNS_DIR = Path(os.environ.get("EVAL_RUNS_DIR", REPO_ROOT / "data" / "eval" / "runs"))
+RUNS_DIR = per_dataset(Path(os.environ.get("EVAL_RUNS_DIR", REPO_ROOT / "data" / "eval" / "runs")))
 BASELINE = RUNS_DIR / "baseline.json"
 
 # Config fields that change results. A diff here explains a diff in the metrics.

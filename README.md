@@ -52,12 +52,18 @@ python -m scripts.ingest         # load → chunk → embed → Pinecone, with v
 | `python -m scripts.ask "..." --quiet` | Answer only |
 
 ### Tests
+From `backend/`: `python -m evals <layer> [gold|silver] [extra pytest options]`
 ```bash
-python -m pytest            # unit tests, offline (from backend/)
-python -m pytest evals -v   # live evals: L2 retrieval + L3 answer rules (HF + Pinecone + LLM)
-python -m pytest evals -m l4 -s   # L4 RAGAS judge (opt-in; --regenerate for new answers)
+python -m evals unit              # unit tests, offline
+python -m evals l2                # L2 retrieval (gold set)
+python -m evals l3                # L3 answer rules
+python -m evals l4                # L4 RAGAS judge (reuses saved answers + scores)
+python -m evals all silver        # L2 + L3 + L4 on the 100-case silver set
+python -m evals l4 --rescore      # judge again; --regenerate for new answers
 ```
+Each command prints the full pytest command it runs, and every eval run ends with a "Run summary"
+(dataset, what was generated / judged / reused, time).
 
-Testing docs: [test strategy](docs/testing/test-strategy.md) · [manual testing guide](docs/testing/manual-testing-guide.md) · [automation setup & first run](docs/testing/automation-setup-and-first-run.md) · [L3 answer rules](docs/testing/automation-l3-answer-rules.md) · [L4 RAGAS judge](docs/testing/automation-l4-ragas.md) · [RAGAS limitations](docs/testing/ragas-limitations.md) · [system improvements](docs/testing/system-improvements.md)
+Testing docs: [test strategy](docs/testing/test-strategy.md) · [manual testing guide](docs/testing/manual-testing-guide.md) · [automation setup & first run](docs/testing/automation-setup-and-first-run.md) · [L3 answer rules](docs/testing/automation-l3-answer-rules.md) · [L4 RAGAS judge](docs/testing/automation-l4-ragas.md) · [RAGAS limitations](docs/testing/ragas-limitations.md) · [silver regression set](docs/testing/automation-silver-regression.md) · [system improvements](docs/testing/system-improvements.md)
 
 _(More sections are added as the build progresses.)_

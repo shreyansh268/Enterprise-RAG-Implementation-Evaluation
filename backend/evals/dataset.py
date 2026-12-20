@@ -28,7 +28,8 @@ Automation needs only the *machine-readable* columns:
 Matching is case-insensitive, on whole words, ignoring markdown (**bold**) and dash/quote variants.
 Empty = not scored.
 
-Override the file with the EVAL_CASES environment variable.
+Override the file with the EVAL_CASES environment variable (e.g. data/eval/silver_test_cases.csv).
+Answers, runs and L4 scores of a non-default file go to their own subfolders (see per_dataset).
 """
 
 from __future__ import annotations
@@ -41,6 +42,12 @@ from pathlib import Path
 from app.config import REPO_ROOT
 
 DEFAULT_CASES = REPO_ROOT / "data" / "eval" / "manual_test_cases.csv"
+# Short names for --cases (pytest) / resolve_cases(); anything else is treated as a file path.
+DATASETS = {
+    "gold": DEFAULT_CASES,
+    "manual": DEFAULT_CASES,
+    "silver": REPO_ROOT / "data" / "eval" / "silver_test_cases.csv",
+}
 
 # One required part = a tuple of alternative sources ("DOC-ID" or "DOC-ID#section text").
 Requirement = tuple[str, ...]
@@ -62,6 +69,32 @@ class Case:
 
 def cases_path() -> Path:
     return Path(os.environ.get("EVAL_CASES", DEFAULT_CASES))
+
+
+def resolve_cases(name_or_path: str) -> Path:
+    """'gold' / 'silver' -> its CSV; otherwise a path (relative paths resolved from the current dir)."""
+    if name_or_path.lower() in DATASETS:
+        return DATASETS[name_or_path.lower()]
+    path = Path(name_or_path).resolve()
+    if not path.exists():
+        raise FileNotFoundError(f"--cases: no such dataset or file: {name_or_path} (use gold, silver or a CSV path)")
+    return path
+
+
+def per_dataset(base: Path) -> Path:
+    """Folder for a dataset's answers / runs / scores. The manual cases keep the original folders;
+    any other case file (e.g. silver_test_cases.csv) gets its own subfolder, so baselines, LATEST
+    answers and judge scores of different datasets never mix."""
+    if cases_path().resolve() == DEFAULT_CASES.resolve():
+        return base
+    return base / cases_path().stem
+
+
+def load_references(path: Path | None = None) -> dict[str, str]:
+    """id -> reference_answer (used by the L4 judge at scoring time)."""
+    path = path or cases_path()
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return {r["id"].strip(): r.get("reference_answer") or "" for r in csv.DictReader(f) if r.get("id", "").strip()}
 
 
 def parse_required_sources(text: str) -> tuple[Requirement, ...]:

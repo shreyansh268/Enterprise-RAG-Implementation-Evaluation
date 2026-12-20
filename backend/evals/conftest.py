@@ -14,13 +14,16 @@ as an argument (e.g. `def test_x(retrieve): ...`) and pytest passes it in.
              data/eval/runs/ and compared with the baseline (see evals/runs.py)
 - l4_scores  L4 RAGAS scores for the saved answers (opt-in: `pytest evals -m l4`)
 
-Options:  --regenerate  fetch new answers for L4 (else reuse data/eval/answers/LATEST)
+Options:  --cases       gold (default) | silver | path/to/cases.csv  (same as the EVAL_CASES env var)
+          --regenerate  fetch new answers for L4 (else reuse data/eval/answers/LATEST)
           --rescore     judge the saved answers again (else reuse the saved scores)
 """
 
 from __future__ import annotations
 
 import os
+import time
+from datetime import datetime
 from functools import lru_cache
 
 import pytest
@@ -28,7 +31,7 @@ import pytest
 from app.config import get_settings
 from app.rag import RAG
 from app.retriever import Retriever
-from evals import runs
+from evals.dataset import cases_path, load_cases, resolve_cases
 
 # How deep we fetch. Tests slice this list for hit@1, hit@3, hit@5...
 FETCH_K = 10
@@ -41,6 +44,8 @@ _FACTS_ROWS: list[dict] = []
 _CITATION_ROWS: list[dict] = []
 _AGGREGATES: dict = {}
 _L4: dict = {}
+# For the run summary: when the session started, and what this run actually called.
+_RUN: dict = {"start": time.perf_counter(), "started_at": datetime.now(), "searches": 0, "l3_answers": 0, "l3_seconds": 0.0}
 
 
 def pytest_addoption(parser):
@@ -48,6 +53,25 @@ def pytest_addoption(parser):
                      help="L4: generate fresh RAG answers instead of reusing the saved answers file")
     parser.addoption("--rescore", action="store_true", default=False,
                      help="L4: run the RAGAS judge again even if scores for these answers exist")
+    parser.addoption("--cases", default=None,
+                     help="dataset: gold (default), silver, or a CSV path. Overrides the EVAL_CASES env var")
+
+
+def pytest_configure(config):
+    """Apply --cases BEFORE test modules (which load cases at import) and evals.runs / generate /
+    ragas_judge (which pick their per-dataset folders at import) are imported."""
+    choice = config.getoption("--cases", default=None)
+    if choice:
+        try:
+            os.environ["EVAL_CASES"] = str(resolve_cases(choice))
+        except FileNotFoundError as e:
+            raise pytest.UsageError(str(e)) from None
+
+
+def pytest_report_header(config):
+    path = cases_path()
+    n = len(load_cases()) if path.exists() else 0
+    return f"eval dataset: {path.name} ({n} cases)  <- --cases gold|silver|<csv>"
 
 
 def pytest_collection_modifyitems(config, items):
@@ -88,6 +112,7 @@ def retrieve(retriever):
     def _retrieve(question: str) -> tuple:
         # min_score=0: L2 measures *ranking*, so nothing gets dropped here.
         # The MIN_SCORE threshold gets its own tests.
+        _RUN["searches"] += 1
         result = retriever.retrieve(question, top_k=FETCH_K, min_score=0.0)
         return tuple(result.kept)
 
@@ -107,7 +132,11 @@ def answer(rag):
     @lru_cache(maxsize=None)
     def _answer(question: str):
         # Same path as the app: default TOP_K, MIN_SCORE threshold, no metadata filter.
-        return rag.answer(question)
+        t0 = time.perf_counter()
+        res = rag.answer(question)
+        _RUN["l3_answers"] += 1
+        _RUN["l3_seconds"] += time.perf_counter() - t0
+        return res
 
     return _answer
 
@@ -234,6 +263,7 @@ def _report_l2(w):
 
 def pytest_terminal_summary(terminalreporter):
     """Print per-metric tables, then save the run and compare it with the baseline."""
+    from evals import runs  # imported here so --cases has already chosen the dataset's folders
     w = terminalreporter.write_line
     if _L4:
         terminalreporter.section("L4 RAGAS report")
@@ -252,6 +282,13 @@ def pytest_terminal_summary(terminalreporter):
             "facts": _FACTS_ROWS, "citations": _CITATION_ROWS}
     if not any(rows.values()) and not _AGGREGATES:
         return  # nothing ran (e.g. skipped: no keys / no cases)
+    path = _save_and_compare(terminalreporter, w, runs, rows)
+    terminalreporter.section("Run summary")
+    for line in _run_summary(terminalreporter, path):
+        w(line)
+
+
+def _save_and_compare(terminalreporter, w, runs, rows):
     config = runs.config_snapshot(get_settings(), int(os.environ.get("EVAL_K", "5")))
     summary = runs.summarize(rows, _AGGREGATES)
     path = runs.save_run(config, summary, rows)
@@ -259,12 +296,79 @@ def pytest_terminal_summary(terminalreporter):
     reference = runs.load_reference(path)
 
     terminalreporter.section("Run comparison")
+    w(f"dataset: {cases_path().name}")
     w(f"saved: {path}")
     if os.environ.get("EVAL_SET_BASELINE") == "1":
         w(f"baseline updated: {runs.BASELINE}")
     if reference is None:
         w("no baseline or previous run yet: this run is the first reference point.")
-        return
+        return path
     w(f"compared with: {reference.get('run_id')}{' (baseline)' if runs.BASELINE.exists() and os.environ.get('EVAL_SET_BASELINE') != '1' else ' (previous run)'}")
     for line in runs.compare(current, reference):
         w(line)
+    return path
+
+
+def _dur(seconds: float) -> str:
+    seconds = int(round(seconds))
+    if seconds < 60:
+        return f"{seconds}s"
+    m, s = divmod(seconds, 60)
+    return f"{m}m {s:02d}s" if m < 60 else f"{m // 60}h {m % 60:02d}m"
+
+
+def _run_summary(terminalreporter, run_path) -> list[str]:
+    """Plain-language account of what this run did: dataset, layers, what was called vs reused, time."""
+    stats = terminalreporter.stats
+    count = {k: len([r for r in stats.get(k, []) if getattr(r, "when", "call") in ("call", "setup")])
+             for k in ("passed", "failed", "skipped", "error")}
+    path = cases_path()
+    lines = [f"{'dataset':<14} {path.name} ({len(load_cases()) if path.exists() else 0} cases)"]
+
+    l2 = []
+    if _L2_ROWS:
+        l2.append(f"hit@k {len(_L2_ROWS)} cases")
+    if _RECALL_ROWS:
+        l2.append(f"recall {len(_RECALL_ROWS)}")
+    if _THRESHOLD_ROWS:
+        l2.append(f"threshold {len(_THRESHOLD_ROWS)}")
+    if "mrr@k" in _AGGREGATES or "section_mrr@k" in _AGGREGATES:
+        l2.append("MRR")
+    if l2:
+        lines.append(f"{'L2 retrieval':<14} {', '.join(l2)}  |  {_RUN['searches']} live searches (no LLM)")
+
+    l3 = [f"{name} {len(rows)}" for name, rows in (("refusal", _L3_ROWS), ("facts", _FACTS_ROWS),
+                                                    ("citations", _CITATION_ROWS)) if rows]
+    if l3:
+        lines.append(f"{'L3 rules':<14} {', '.join(l3)} cases  |  {_RUN['l3_answers']} answers generated live "
+                     f"in {_dur(_RUN['l3_seconds'])} (not saved; L4 uses its own answers file)")
+
+    if _L4:
+        from evals.ragas_judge import JUDGE_MODEL, METRICS  # only when L4 ran (importing RAGAS is slow)
+        run = _L4.get("_run", {})
+        ans = run.get("answers", {})
+        if ans.get("action") == "generated":
+            lines.append(f"{'L4 answers':<14} GENERATED now: {ans.get('n')} answers in {_dur(ans.get('seconds', 0))} "
+                         f"-> {ans.get('file')}")
+        else:
+            lines.append(f"{'L4 answers':<14} REUSED {ans.get('file')} ({ans.get('n')} answers, no RAG calls)  "
+                         f"<- --regenerate for new ones")
+        rows = _L4.get("rows", [])
+        attempted = sum(1 for r in rows for m in METRICS if r["scores"].get(m) is not None or m in r["errors"])
+        errors = sum(len(r["errors"]) for r in rows)
+        scored = sum(1 for r in rows if any(v is not None for v in r["scores"].values()))
+        judge = f"{attempted} judge calls, {errors} failed, {scored}/{len(rows)} cases got a score"
+        if run.get("scores_action") == "judged":
+            lines.append(f"{'L4 scores':<14} JUDGED now by {JUDGE_MODEL}: {judge}, took {_dur(_L4.get('duration_s', 0))}")
+        else:
+            lines.append(f"{'L4 scores':<14} REUSED, no judge calls this run  <- --rescore to judge again")
+            lines.append(f"{'':<14} (judged {(_L4.get('scored_at') or '?').replace('T', ' ')} by {_L4.get('judge', JUDGE_MODEL)} "
+                         f"in {_dur(_L4.get('duration_s', 0))}: {judge})")
+
+    lines.append(f"{'tests':<14} {count['passed']} passed, {count['failed']} failed, {count['skipped']} skipped"
+                 + (f", {count['error']} errors" if count["error"] else ""))
+    if run_path:
+        lines.append(f"{'run file':<14} {run_path}")
+    lines.append(f"{'time':<14} {_dur(time.perf_counter() - _RUN['start'])} "
+                 f"(started {_RUN['started_at'].strftime('%Y-%m-%d %H:%M:%S')})")
+    return lines

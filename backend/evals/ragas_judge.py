@@ -49,12 +49,12 @@ from ragas.metrics.collections import (
 
 from app.config import REPO_ROOT, get_settings
 from app.embeddings import Embedder
-from evals.dataset import load_cases
+from evals.dataset import load_cases, load_references, per_dataset
 from evals.generate import load_or_generate
 from evals.rules import is_refusal
 
 JUDGE_MODEL = os.environ.get("EVAL_JUDGE_MODEL", "Qwen/Qwen2.5-72B-Instruct")
-SCORES_DIR = REPO_ROOT / "data" / "eval" / "l4"
+SCORES_DIR = per_dataset(REPO_ROOT / "data" / "eval" / "l4")
 CONCURRENCY = int(os.environ.get("EVAL_JUDGE_CONCURRENCY", "4"))
 TIMEOUT_S = 180
 
@@ -156,15 +156,16 @@ def _flag(name: str, value: bool | None) -> bool:
 
 def load_or_score(regenerate: bool | None = None, rescore: bool | None = None, log=print) -> dict:
     """Answers (reused unless regenerate) -> scores (reused for the same answers + judge unless rescore)."""
+    from evals.generate import LAST_STATUS
     answers_path, records = load_or_generate(regenerate, log=log)
     path = scores_path(answers_path)
     if path.exists() and not _flag("EVAL_RESCORE", rescore):
         log(f"reusing scores: {path.name}  (pass --rescore to judge again)")
-        return json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["_run"] = {"answers": dict(LAST_STATUS), "scores_action": "reused", "scores_file": path.name}
+        return payload
 
-    with open(REPO_ROOT / "data" / "eval" / "manual_test_cases.csv", encoding="utf-8-sig") as f:
-        import csv
-        references = {r["id"]: r["reference_answer"] for r in csv.DictReader(f)}
+    references = load_references()
     log(f"scoring {len(records)} answers with judge {JUDGE_MODEL} (concurrency {CONCURRENCY})...")
     t0 = time.perf_counter()
     rows = asyncio.run(_score_all(records, references, log))
@@ -174,7 +175,7 @@ def load_or_score(regenerate: bool | None = None, rescore: bool | None = None, l
     SCORES_DIR.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     log(f"saved scores: {path}")
-    return payload
+    return dict(payload, _run={"answers": dict(LAST_STATUS), "scores_action": "judged", "scores_file": path.name})
 
 
 def summarize(rows: list[dict]) -> dict:

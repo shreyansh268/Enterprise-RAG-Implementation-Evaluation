@@ -1,0 +1,116 @@
+# L2 (retrieval) + L3 (answer rules) on the gold and silver sets, on every push,
+# compared with the committed baselines in backend/evals/baselines/.
+#
+# The repo is public: Actions logs and artifacts can be read by anyone. The eval CSVs come from
+# secrets, pytest output (questions, answers, company facts) goes to a file that is never printed
+# or uploaded, and only the gate's report (metric numbers + case ids) reaches the log.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   HF_TOKEN, PINECONE_API_KEY      same keys as in .env
+#   EVAL_GOLD_CASES_GZB64           gzip + base64 of data/eval/manual_test_cases.csv
+#   EVAL_SILVER_CASES_GZB64         gzip + base64 of data/eval/silver_test_cases.csv
+# Make them with:  gzip -9c data/eval/manual_test_cases.csv | base64 -w0
+# See docs/testing/ci-eval-regression.md.
+
+name: Eval regression (L2 + L3)
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    name: ${{ matrix.dataset }} L2 + L3 vs baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dataset: gold
+            cases_file: manual_test_cases.csv
+            secret_name: EVAL_GOLD_CASES_GZB64
+          - dataset: silver
+            cases_file: silver_test_cases.csv
+            secret_name: EVAL_SILVER_CASES_GZB64
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      CASES_GZB64: ${{ secrets[matrix.secret_name] }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        run: |
+          missing=""
+          [ -n "$HF_TOKEN" ] || missing="$missing HF_TOKEN"
+          [ -n "$PINECONE_API_KEY" ] || missing="$missing PINECONE_API_KEY"
+          [ -n "$CASES_GZB64" ] || missing="$missing ${{ matrix.secret_name }}"
+          if [ -n "$missing" ]; then
+            echo "::error::missing repository secrets:$missing (see docs/testing/ci-eval-regression.md)"
+            exit 1
+          fi
+          [ -f "evals/baselines/${{ matrix.dataset }}.json" ] || {
+            echo "::error::no baseline: commit backend/evals/baselines/${{ matrix.dataset }}.json (python -m evals.ci_gate snapshot ${{ matrix.dataset }})"
+            exit 1
+          }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore eval cases from secret
+        run: |
+          mkdir -p ../data/eval
+          echo "$CASES_GZB64" | base64 -d | gunzip > "../data/eval/${{ matrix.cases_file }}"
+          echo "cases: $(($(wc -l < "../data/eval/${{ matrix.cases_file }}") - 1)) lines (content not shown)"
+
+      - name: Run L2 + L3 (output kept private)
+        env:
+          EVAL_RUNS_DIR: ${{ runner.temp }}/runs
+        run: |
+          set +e
+          python -m pytest evals/test_retrieval.py evals/test_answers.py -m eval -q -s \
+            --cases "${{ matrix.dataset }}" -p no:cacheprovider > "$RUNNER_TEMP/pytest.log" 2>&1
+          code=$?
+          echo "pytest exit code: $code (case failures are expected; the gate below decides)"
+          # Show only pytest's final count line, which holds no case content.
+          tail -n 1 "$RUNNER_TEMP/pytest.log" | grep -E "passed|failed|error" || true
+          run=$(find "$EVAL_RUNS_DIR" -name 'run_*.json' | sort | tail -n 1)
+          if [ -z "$run" ]; then
+            echo "::error::pytest saved no run file (crashed before the end?). Log withheld: it contains eval content. Reproduce locally."
+            exit 1
+          fi
+          echo "RUN_FILE=$run" >> "$GITHUB_ENV"
+
+      - name: Compare with baseline
+        run: |
+          python -m evals.ci_gate compare "$RUN_FILE" "evals/baselines/${{ matrix.dataset }}.json" \
+            --label "${{ matrix.dataset }}" --summary-md "$GITHUB_STEP_SUMMARY"
+
+      - name: Candidate baseline (numbers + case ids only)
+        if: always() && env.RUN_FILE != ''
+        run: python -m evals.ci_gate snapshot "$RUN_FILE" "$RUNNER_TEMP/baseline-${{ matrix.dataset }}.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && env.RUN_FILE != ''
+        with:
+          name: candidate-baseline-${{ matrix.dataset }}
+          path: ${{ runner.temp }}/baseline-${{ matrix.dataset }}.json
+          retention-days: 14

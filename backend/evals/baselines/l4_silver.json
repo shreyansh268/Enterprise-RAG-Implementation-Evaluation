@@ -1,0 +1,746 @@
+{
+  "source_scores": "answers_20261220_175444.jsonl",
+  "scored_at": "2026-12-20T21:47:42",
+  "snapshotted": "2026-12-21T21:59:27",
+  "judge_config": {
+    "model": "openai/gpt-oss-120b",
+    "provider": "cerebras",
+    "temperature": 0.0,
+    "max_tokens": 4096,
+    "mode": "json",
+    "timeout_s": 180,
+    "concurrency": 4,
+    "route": "openai/gpt-oss-120b:cerebras"
+  },
+  "ragas_version": "0.4.4",
+  "summary": {
+    "faithfulness": {
+      "mean": 0.9179,
+      "n": 72,
+      "errors": 0
+    },
+    "answer_relevancy": {
+      "mean": 0.8127,
+      "n": 72,
+      "errors": 0
+    },
+    "factual_correctness": {
+      "mean": 0.4634,
+      "n": 64,
+      "errors": 0
+    },
+    "context_recall": {
+      "mean": 0.8981,
+      "n": 72,
+      "errors": 0
+    },
+    "context_precision": {
+      "mean": 0.9173,
+      "n": 72,
+      "errors": 0
+    }
+  },
+  "scores": {
+    "TC01-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9427746319098128,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC01-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8240924380242262,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC01-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8515977941607792,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC01-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8926786271066994,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC02-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8959488456333693,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.999999999975
+    },
+    "TC02-V2": {
+      "faithfulness": 0.5,
+      "answer_relevancy": 0.7002326004851934,
+      "factual_correctness": 0.33,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC02-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8606443245075212,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.8874999999778125
+    },
+    "TC02-V4": {
+      "faithfulness": 0.5,
+      "answer_relevancy": 0.9370558315836579,
+      "factual_correctness": 0.33,
+      "context_recall": 1.0,
+      "context_precision": 0.9166666666361111
+    },
+    "TC03-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8644685569500141,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC03-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7764338462920976,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC03-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7787662607525756,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC03-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8678211543147029,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC04-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9879324244276756,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC04-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9654181944133847,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC04-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8705806781497826,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9166666666361111
+    },
+    "TC04-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8856260288392126,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC05-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9306723339171515,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.5833333333041666
+    },
+    "TC05-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8860137020255457,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC05-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7407413618081756,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999
+    },
+    "TC05-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9029824656405819,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC06-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9223813433356897,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC06-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9096218200687854,
+      "factual_correctness": 0.33,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC06-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9419821707896326,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.8333333332916666
+    },
+    "TC06-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9081711721443227,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC07-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9855549219394876,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999
+    },
+    "TC07-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8668304996167363,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999
+    },
+    "TC07-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8697537274758848,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999
+    },
+    "TC07-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8434512663290733,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999
+    },
+    "TC08-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 0.0,
+      "context_precision": 0.9999999999
+    },
+    "TC08-V2": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999
+    },
+    "TC08-V3": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 1.0,
+      "context_precision": 0.0
+    },
+    "TC08-V4": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 0.0,
+      "context_precision": 0.9999999999
+    },
+    "TC09-V1": {
+      "faithfulness": 0.75,
+      "answer_relevancy": 0.868440326887128,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC09-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7619362173839604,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC09-V3": {
+      "faithfulness": 0.5714285714285714,
+      "answer_relevancy": 0.7238479134232249,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC09-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.839654642701157,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC10-V1": {
+      "faithfulness": 0.6666666666666666,
+      "answer_relevancy": 0.8440559729074119,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC10-V2": {
+      "faithfulness": 0.3333333333333333,
+      "answer_relevancy": 0.7533191310574123,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC10-V3": {
+      "faithfulness": 0.0,
+      "answer_relevancy": 0.777472401178494,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.8333333332916666
+    },
+    "TC10-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8599093153532555,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9166666666361111
+    },
+    "TC11-V1": {
+      "faithfulness": 0.6666666666666666,
+      "answer_relevancy": 0.7513427327346411,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999995
+    },
+    "TC11-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7412913980579173,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.499999999975
+    },
+    "TC11-V3": {
+      "faithfulness": 0.8571428571428571,
+      "answer_relevancy": 0.7520189721921345,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC11-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7969151247335883,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.6999999999766667
+    },
+    "TC12-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 0.5,
+      "context_precision": 0.9999999999
+    },
+    "TC12-V2": {
+      "faithfulness": 0.875,
+      "answer_relevancy": 0.8955641654690032,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.8666666666377778
+    },
+    "TC12-V3": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 0.5,
+      "context_precision": 0.9999999999
+    },
+    "TC12-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7740674009194581,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999
+    },
+    "TC13-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7527807157416085,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.8041666666465626
+    },
+    "TC13-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6855004996749773,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.8041666666465626
+    },
+    "TC13-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7697747242568823,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.6791666666496875
+    },
+    "TC13-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7372128985497438,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.8041666666465626
+    },
+    "TC14-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8279669292539152,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.49999999995
+    },
+    "TC14-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8212431562686401,
+      "factual_correctness": 0.67,
+      "context_recall": 1.0,
+      "context_precision": 0.9166666666361111
+    },
+    "TC14-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.797169362945502,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.5833333333041666
+    },
+    "TC14-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.753629349989302,
+      "factual_correctness": 1.0,
+      "context_recall": 1.0,
+      "context_precision": 0.499999999975
+    },
+    "TC15-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC15-V2": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC15-V3": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC15-V4": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC16-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC16-V2": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC16-V3": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC16-V4": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC17-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC17-V2": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC17-V3": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC17-V4": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC18-V1": {
+      "faithfulness": 0.8,
+      "answer_relevancy": 0.8246115715419888,
+      "factual_correctness": 1.0,
+      "context_recall": 0.5,
+      "context_precision": 0.7499999999625
+    },
+    "TC18-V2": {
+      "faithfulness": 0.8333333333333334,
+      "answer_relevancy": 0.6641803967017875,
+      "factual_correctness": 1.0,
+      "context_recall": 0.5,
+      "context_precision": 0.9999999999666667
+    },
+    "TC18-V3": {
+      "faithfulness": 0.6,
+      "answer_relevancy": 0.819089218730039,
+      "factual_correctness": 1.0,
+      "context_recall": 0.5,
+      "context_precision": 0.9999999999666667
+    },
+    "TC18-V4": {
+      "faithfulness": 0.8333333333333334,
+      "answer_relevancy": 0.7840812024977827,
+      "factual_correctness": 1.0,
+      "context_recall": 0.5,
+      "context_precision": 0.8333333332916666
+    },
+    "TC19-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 1.0,
+      "context_precision": 0.999999999975
+    },
+    "TC19-V2": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999998
+    },
+    "TC19-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7812738175624427,
+      "factual_correctness": 0.5,
+      "context_recall": 1.0,
+      "context_precision": 0.99999999998
+    },
+    "TC19-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8831878134060392,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.999999999975
+    },
+    "TC20-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8884556859004041,
+      "factual_correctness": 0.0,
+      "context_recall": 1.0,
+      "context_precision": 0.9999999999666667
+    },
+    "TC20-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.802247033544934,
+      "factual_correctness": 0.5,
+      "context_recall": 0.6666666666666666,
+      "context_precision": 0.9999999999666667
+    },
+    "TC20-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7800042406906048,
+      "factual_correctness": 0.5,
+      "context_recall": 0.6666666666666666,
+      "context_precision": 0.9166666666361111
+    },
+    "TC20-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8621656445198985,
+      "factual_correctness": 1.0,
+      "context_recall": 0.6666666666666666,
+      "context_precision": 0.9999999999666667
+    },
+    "TC21-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7059047257782503,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC21-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6941155259868094,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC21-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6247085944405258,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC21-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6647689880027671,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC22-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.9488896812461937,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC22-V2": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.7074745532238985,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC22-V3": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6209797105637552,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC22-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6528212297174142,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC23-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC23-V2": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC23-V3": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC23-V4": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC24-V1": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC24-V2": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC24-V3": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC24-V4": {
+      "faithfulness": null,
+      "answer_relevancy": null,
+      "factual_correctness": null,
+      "context_recall": null,
+      "context_precision": null
+    },
+    "TC25-V1": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.8849770111595268,
+      "factual_correctness": 0.5,
+      "context_recall": 0.6666666666666666,
+      "context_precision": 0.99999999998
+    },
+    "TC25-V2": {
+      "faithfulness": 0.8,
+      "answer_relevancy": 0.7238094114871334,
+      "factual_correctness": 0.5,
+      "context_recall": 0.6666666666666666,
+      "context_precision": 0.99999999998
+    },
+    "TC25-V3": {
+      "faithfulness": 0.5,
+      "answer_relevancy": 0.7741749210594905,
+      "factual_correctness": 0.5,
+      "context_recall": 0.6666666666666666,
+      "context_precision": 0.999999999975
+    },
+    "TC25-V4": {
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.5277816814845405,
+      "factual_correctness": 0.0,
+      "context_recall": 0.6666666666666666,
+      "context_precision": 0.99999999998
+    }
+  },
+  "errors": {}
+}

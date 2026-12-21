@@ -1,0 +1,113 @@
+# L4 (RAGAS LLM judge) on the gold and/or silver sets, compared with the committed baselines in
+# backend/evals/baselines/l4_<dataset>.json. Manual trigger only (Actions -> this workflow -> Run workflow):
+# a silver run is ~20+ min and several hundred judge calls on the HF token.
+#
+# Each run generates FRESH answers from the current code, then judges them with the judge recorded in
+# the baseline (so scores are always compared like for like).
+#
+# The repo is public: Actions logs and artifacts can be read by anyone. The eval CSVs come from
+# secrets, the generation + judge output (questions, answers) goes to a file that is never printed or
+# uploaded, and only the gate's report (metric numbers + case ids) reaches the log.
+# Secrets: the same four as l2_l3_gold_silver_regression.yml. See docs/testing/ci-l4-ragas-regression.md.
+
+name: L4 RAGAS regression (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: Which set to judge
+        type: choice
+        options: [gold, silver, both]
+        default: gold
+
+concurrency:
+  group: l4-${{ github.ref }}-${{ inputs.dataset }}
+  cancel-in-progress: false   # judge runs are expensive: never throw one away half-done
+
+permissions:
+  contents: read
+
+jobs:
+  l4:
+    name: ${{ matrix.dataset }} L4 RAGAS vs baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        dataset: ${{ fromJSON(inputs.dataset == 'both' && '["gold","silver"]' || format('["{0}"]', inputs.dataset)) }}
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      CASES_GZB64: ${{ matrix.dataset == 'gold' && secrets.EVAL_GOLD_CASES_GZB64 || secrets.EVAL_SILVER_CASES_GZB64 }}
+      CASES_FILE: ${{ matrix.dataset == 'gold' && 'manual_test_cases.csv' || 'silver_test_cases.csv' }}
+      BASELINE: evals/baselines/l4_${{ matrix.dataset }}.json
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets and baseline
+        run: |
+          missing=""
+          [ -n "$HF_TOKEN" ] || missing="$missing HF_TOKEN"
+          [ -n "$PINECONE_API_KEY" ] || missing="$missing PINECONE_API_KEY"
+          [ -n "$CASES_GZB64" ] || missing="$missing EVAL_$(echo ${{ matrix.dataset }} | tr a-z A-Z)_CASES_GZB64"
+          if [ -n "$missing" ]; then
+            echo "::error::missing repository secrets:$missing (see docs/testing/ci-eval-regression.md)"
+            exit 1
+          fi
+          [ -f "$BASELINE" ] || { echo "::error::no baseline: commit backend/$BASELINE"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore eval cases from secret
+        run: |
+          mkdir -p ../data/eval
+          echo "$CASES_GZB64" | base64 -d | gunzip > "../data/eval/$CASES_FILE"
+          echo "EVAL_CASES=$GITHUB_WORKSPACE/data/eval/$CASES_FILE" >> "$GITHUB_ENV"
+
+      - name: Use the baseline's judge
+        run: |
+          python -m evals.l4_gate judge-env "$BASELINE" | tee -a "$GITHUB_ENV"
+
+      - name: Generate answers + judge (output kept private)
+        env:
+          EVAL_ANSWERS_DIR: ${{ runner.temp }}/answers
+        run: |
+          set +e
+          python -m evals.ragas_judge --regenerate > "$RUNNER_TEMP/l4.log" 2>&1
+          code=$?
+          echo "ragas_judge exit code: $code"
+          scores=$(find ../data/eval/l4 -name 'scores_*.json' | sort | tail -n 1)
+          if [ "$code" -ne 0 ] || [ -z "$scores" ]; then
+            echo "::error::generation/judging did not produce a scores file. Log withheld: it contains eval content. Reproduce locally."
+            exit 1
+          fi
+          echo "SCORES_FILE=$scores" >> "$GITHUB_ENV"
+
+      - name: Compare with baseline
+        run: |
+          python -m evals.l4_gate compare "$SCORES_FILE" "$BASELINE" \
+            --label "${{ matrix.dataset }}" --summary-md "$GITHUB_STEP_SUMMARY"
+
+      - name: Candidate baseline (numbers + case ids only)
+        if: always() && env.SCORES_FILE != ''
+        run: python -m evals.l4_gate snapshot "$SCORES_FILE" "$RUNNER_TEMP/l4_${{ matrix.dataset }}.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && env.SCORES_FILE != ''
+        with:
+          name: candidate-l4-baseline-${{ matrix.dataset }}
+          path: ${{ runner.temp }}/l4_${{ matrix.dataset }}.json
+          retention-days: 14

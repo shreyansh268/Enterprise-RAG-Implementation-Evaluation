@@ -22,6 +22,7 @@ Options:  --cases       gold (default) | silver | path/to/cases.csv  (same as th
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime
 from functools import lru_cache
@@ -87,13 +88,15 @@ def pytest_report_header(config):
 
 
 def pytest_collection_modifyitems(config, items):
-    """L4 costs judge calls: run it only when asked for with `-m l4`."""
-    if "l4" in (config.getoption("-m") or ""):
-        return
-    skip = pytest.mark.skip(reason="L4 (RAGAS judge) is opt-in: run `pytest evals -m l4`")
-    for item in items:
-        if "l4" in item.keywords:
-            item.add_marker(skip)
+    """L4 layers cost judge calls: run each only when asked for with `-m l4` / `-m l4_deepeval`."""
+    expr = config.getoption("-m") or ""
+    for marker, layer in (("l4", "RAGAS judge"), ("l4_deepeval", "DeepEval judge")):
+        if re.search(rf"\b{marker}\b", expr):   # whole word: "l4" must not match "l4_deepeval"
+            continue
+        skip = pytest.mark.skip(reason=f"L4 ({layer}) is opt-in: run `pytest evals -m {marker}`")
+        for item in items:
+            if marker in item.keywords:
+                item.add_marker(skip)
 
 
 @pytest.fixture(scope="session")

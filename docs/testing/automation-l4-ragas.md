@@ -97,6 +97,27 @@ python -m evals l4 --judge gemma27b --judge-max-tokens 8192 --judge-mode tools
 - **Calibrate a new judge before you trust its gates.** The thresholds in `test_ragas.py` were set from Qwen's scores. Run `python -m evals.calibrate` with the same `EVAL_JUDGE` set to compare the new judge with the manual verdicts.
 - **Smoke test (TC05 faithfulness, one call each):** Llama-3.3-70B, gpt-oss-120b (Cerebras) and Gemma-3-27B all returned 1.0, matching Qwen.
 
+### Comparing judges ([compare_judges.py](../../backend/evals/compare_judges.py))
+Each judge scores the **same answers file**, so any difference between them comes from the judge. The script loads every judge's saved scores for the current answers. It can also score more judges first.
+
+```powershell
+python -m evals compare-judges                                # compare judges already scored (gold)
+python -m evals compare-judges silver                         # same for silver
+python -m evals compare-judges --run llama70b gpt-oss-120b    # score these judges first if missing, then compare
+python -m evals compare-judges --run llama70b --rescore       # judge again even if scores exist
+```
+
+It prints:
+1. **Mean per metric for each judge**, with n (cases scored) and failed calls.
+2. **Reliability and time:** failed judge calls and minutes per judge.
+3. **Agreement with the reference judge** (Qwen2.5-72B if it scored these answers), per metric and overall:
+   - **MAD:** mean absolute score difference.
+   - **within 0.2:** share of scores that differ by at most 0.2.
+   - **pass=:** both judges say pass, or both say fail, at a score of 0.7.
+4. **The biggest disagreements**, case by case. Read those answers to decide which judge is right.
+
+Each run appends one row per judge to `data/eval/l4[/<dataset>]/judge_comparison_log.csv`, which opens in Google Sheets. The row records the judge and its options, when it scored, minutes, failed calls, the mean and n per metric, and its agreement with the reference. Over time this file records how the judges compare. Use `--no-log` to print only.
+
 ---
 
 ## 3. Step 0: judge smoke test

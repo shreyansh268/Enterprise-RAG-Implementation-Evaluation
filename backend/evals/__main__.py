@@ -1,11 +1,14 @@
 """Short commands for the eval suite: python -m evals <layer> [dataset] [extra pytest options]
 
-    layer     l2 | l3 | l4 | all (l2 + l3 + l4) | unit
+    layer     l2 | l3 | l4 | l4-deepeval | all (l2 + l3 + l4) | unit
     dataset   gold (default) | silver | path/to/cases.csv
     extra     passed straight to pytest, e.g. --rescore, --regenerate, -k TC05,
               or L4 judge options: --judge llama70b, --judge-max-tokens 8192, ... (see evals/judge_config.py)
 
     python -m evals judges              list judge aliases and the judge config in effect
+    python -m evals compare-judges [dataset] [--run JUDGE ...]
+                                        compare judges on the same answers + append to the log
+    python -m evals compare-frameworks  DeepEval vs RAGAS on the same answers + vs manual verdicts
 
 Examples (from backend/, venv active):
     python -m evals l2                  L2 retrieval on gold
@@ -14,6 +17,7 @@ Examples (from backend/, venv active):
     python -m evals all silver          L2 + L3 + L4 on silver
     python -m evals l4 --judge llama70b judge gold answers with Llama-3.3-70B (own scores cache)
     python -m evals l4 --judge openai/gpt-oss-120b:cerebras --judge-max-tokens 8192
+    python -m evals l4-deepeval         L4 DeepEval on the same saved gold answers (--rescore: judge again)
     python -m evals unit                unit tests (no network)
 
 It prints the full pytest command it runs, so you can always see what happened.
@@ -31,6 +35,7 @@ LAYERS = {
     "l2": ["evals/test_retrieval.py", "-m", "eval"],
     "l3": ["evals/test_answers.py", "-m", "eval"],
     "l4": ["evals/test_ragas.py", "-m", "l4"],
+    "l4-deepeval": ["evals/test_deepeval.py", "-m", "l4_deepeval"],
     "all": ["evals", "-m", "eval or l4"],
     "unit": ["tests"],
 }
@@ -41,6 +46,19 @@ def main(argv: list[str]) -> int:
         from evals.judge_config import print_judges
         print_judges()
         return 0
+    if argv and argv[0].lower() == "compare-frameworks":
+        cmd = [sys.executable, "-m", "evals.compare_frameworks", *argv[1:]]
+        print(f"> python {' '.join(cmd[1:])}\n", flush=True)
+        return subprocess.call(cmd, cwd=BACKEND)
+    if argv and argv[0].lower() == "compare-judges":
+        rest = argv[1:]
+        cmd = [sys.executable, "-m", "evals.compare_judges"]
+        if rest and not rest[0].startswith("-"):
+            cmd += ["--cases", rest[0]]
+            rest = rest[1:]
+        cmd += rest
+        print(f"> python {' '.join(cmd[1:])}\n", flush=True)
+        return subprocess.call(cmd, cwd=BACKEND)
     if not argv or argv[0] in ("-h", "--help") or argv[0].lower() not in LAYERS:
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 2

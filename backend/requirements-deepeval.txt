@@ -1,0 +1,6 @@
+# Optional: the L4 DeepEval layer (evals/deepeval_judge.py). Kept out of requirements.txt so CI
+# (L2/L3/L4 RAGAS) doesn't install it.  pip install -r requirements.txt -r requirements-deepeval.txt
+#
+# Known conflict: deepeval 4.3.x pins click<8.4, huggingface-hub 2.x asks for click>=8.4.2.
+# pip warns; the RAG pipeline and evals work (huggingface-hub only uses click for its `hf` CLI).
+deepeval==4.3.7

@@ -47,6 +47,7 @@ DATASETS = {
     "gold": DEFAULT_CASES,
     "manual": DEFAULT_CASES,
     "silver": REPO_ROOT / "data" / "eval" / "silver_test_cases.csv",
+    "prod": REPO_ROOT / "data" / "eval" / "production_test_cases.csv",   # built by: python -m evals.synth --prod
 }
 
 # One required part = a tuple of alternative sources ("DOC-ID" or "DOC-ID#section text").
@@ -77,7 +78,7 @@ def resolve_cases(name_or_path: str) -> Path:
         return DATASETS[name_or_path.lower()]
     path = Path(name_or_path).resolve()
     if not path.exists():
-        raise FileNotFoundError(f"--cases: no such dataset or file: {name_or_path} (use gold, silver or a CSV path)")
+        raise FileNotFoundError(f"--cases: no such dataset or file: {name_or_path} (use gold, silver, prod or a CSV path)")
     return path
 
 

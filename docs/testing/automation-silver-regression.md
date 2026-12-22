@@ -49,7 +49,11 @@ python -m evals l2 silver         # L2
 python -m evals l3 silver         # L3
 python -m evals l4 silver         # L4 (add --rescore / --regenerate as needed)
 python -m evals all silver        # all three
+python -m evals check silver      # all three + regression gates vs evals/baselines/silver.json + l4_silver.json
+python -m evals.synth --prod --force   # rebuild the 30-case production set from the same variants
 ```
+
+**The production set** (`--prod`) is a 30-case sample built by the same builder, with the same checks: each gold case once in real-user wording, plus 5 high-risk gold questions verbatim. It's used for drift monitoring: see [production-drift-monitoring.md](production-drift-monitoring.md).
 Each command prints the full pytest command it runs, for example
 `python -m pytest evals/test_ragas.py -m l4 -s --cases silver`.
 

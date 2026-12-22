@@ -51,12 +51,15 @@ jobs:
       CASES_GZB64: ${{ matrix.dataset == 'gold' && secrets.EVAL_GOLD_CASES_GZB64 || secrets.EVAL_SILVER_CASES_GZB64 }}
       CASES_FILE: ${{ matrix.dataset == 'gold' && 'manual_test_cases.csv' || 'silver_test_cases.csv' }}
       EVAL_JUDGE: ${{ inputs.judge }}
-      EVAL_ANSWERS_DIR: ${{ runner.temp }}/answers
       DEEPEVAL_TELEMETRY_OPT_OUT: "1"
       DEEPEVAL_EVAL_MODE: llm
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
+
+      # runner.temp isn't available in a job-level env, so the answers folder is set here
+      - name: Scratch folder for answers
+        run: echo "EVAL_ANSWERS_DIR=$RUNNER_TEMP/answers" >> "$GITHUB_ENV"
 
       - name: Check secrets
         run: |

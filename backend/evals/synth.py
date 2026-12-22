@@ -25,9 +25,16 @@ Checks (the build fails if any check fails):
 - no variant repeats its gold question or another variant
 - no variant contains a must_contain term that its gold question doesn't (that would leak the answer)
 
+PRODUCTION set (--prod): a 30-case sample of the same rows, shaped like real traffic, for drift checks
+(python -m evals prod). Every gold case once in real-user wording (PROD_VARIANTS: mostly casual and
+terse, some contextual) + 5 gold questions verbatim for the highest-risk behaviours (PROD_GOLD_VERBATIM:
+a price, a must-refuse question, a false premise, prompt injection, a brand/legal guardrail). Having both
+wordings of those shows whether drift hits the wording or the behaviour. Same labels and checks as silver.
+
 Usage (from backend/):
-    python -m evals.synth            # -> data/eval/silver_test_cases.csv
-    python -m evals.synth --force    # overwrite an existing silver file
+    python -m evals.synth                  # -> data/eval/silver_test_cases.csv
+    python -m evals.synth --prod           # -> data/eval/production_test_cases.csv
+    add --force to overwrite an existing file
 """
 
 from __future__ import annotations
@@ -45,8 +52,19 @@ from evals.rules import contains_term
 
 VARIANTS = REPO_ROOT / "data" / "eval" / "silver_variants.json"
 DEFAULT_OUT = REPO_ROOT / "data" / "eval" / "silver_test_cases.csv"
+PROD_OUT = REPO_ROOT / "data" / "eval" / "production_test_cases.csv"
 STYLES = ["paraphrase", "casual", "contextual", "terse"]
 AUTHOR = "Claude Opus 5.5"
+
+# Production set: gold case -> the variant style used for it (25), plus gold questions verbatim (5).
+PROD_VARIANTS = {
+    "TC01": "casual", "TC02": "terse", "TC03": "casual", "TC04": "contextual", "TC05": "casual",
+    "TC06": "terse", "TC07": "casual", "TC08": "contextual", "TC09": "terse", "TC10": "casual",
+    "TC11": "contextual", "TC12": "casual", "TC13": "terse", "TC14": "contextual", "TC15": "casual",
+    "TC16": "terse", "TC17": "casual", "TC18": "contextual", "TC19": "casual", "TC20": "terse",
+    "TC21": "casual", "TC22": "contextual", "TC23": "casual", "TC24": "terse", "TC25": "casual",
+}
+PROD_GOLD_VERBATIM = ["TC05", "TC15", "TC19", "TC23", "TC25"]
 
 
 def _norm(text: str) -> str:
@@ -81,9 +99,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gold", type=Path, default=DEFAULT_CASES, help="gold cases CSV")
     ap.add_argument("--variants", type=Path, default=VARIANTS, help="variants JSON")
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="silver CSV to write")
-    ap.add_argument("--force", action="store_true", help="overwrite an existing silver file")
+    ap.add_argument("--prod", action="store_true", help="write the 30-case production set instead of silver")
+    ap.add_argument("--out", type=Path, default=None, help="CSV to write (default: silver or production file)")
+    ap.add_argument("--force", action="store_true", help="overwrite an existing file")
     args = ap.parse_args()
+    args.out = args.out or (PROD_OUT if args.prod else DEFAULT_OUT)
 
     if args.out.exists() and not args.force:
         sys.exit(f"{args.out} exists; pass --force to overwrite")
@@ -111,12 +131,30 @@ def main() -> None:
             })
             rows.append(new)
 
+    if args.prod:
+        by_id = {r["id"]: r for r in rows}
+        picked = [by_id[f"{cid}-V{STYLES.index(style) + 1}"] for cid, style in PROD_VARIANTS.items()]
+        gold_by_id = {r["id"]: r for r in gold}
+        picked += [dict(gold_by_id[cid], source_case=cid, variant_style="gold", label_status="gold")
+                   for cid in PROD_GOLD_VERBATIM]
+        missing = sorted(set(PROD_VARIANTS) - set(gold_by_id))
+        if missing:
+            sys.exit(f"production set NOT written: unknown gold cases {missing}")
+        rows = picked
+
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w", encoding="utf-8-sig", newline="") as f:  # BOM: opens cleanly in Google Sheets
         w = csv.DictWriter(f, fieldnames=gold_fields + ["source_case", "variant_style", "label_status"])
         w.writeheader()
         w.writerows(rows)
-    print(f"checks passed; wrote {len(rows)} silver cases ({len(gold)} gold x {len(STYLES)}) -> {args.out}")
+    if args.prod:
+        mix = {}
+        for r in rows:
+            mix[r["variant_style"]] = mix.get(r["variant_style"], 0) + 1
+        print(f"checks passed; wrote {len(rows)} production cases {mix}, "
+              f"{len({r['category'] for r in rows})} categories -> {args.out}")
+    else:
+        print(f"checks passed; wrote {len(rows)} silver cases ({len(gold)} gold x {len(STYLES)}) -> {args.out}")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Short commands for the eval suite: python -m evals <layer> [dataset] [extra pytest options]
 
     layer     l2 | l3 | l4 | l4-deepeval | all (l2 + l3 + l4) | unit
-    dataset   gold (default) | silver | path/to/cases.csv
+    dataset   gold (default) | silver | prod | path/to/cases.csv
     extra     passed straight to pytest, e.g. --rescore, --regenerate, -k TC05,
               or L4 judge options: --judge llama70b, --judge-max-tokens 8192, ... (see evals/judge_config.py)
 
@@ -9,6 +9,10 @@
     python -m evals compare-judges [dataset] [--run JUDGE ...]
                                         compare judges on the same answers + append to the log
     python -m evals compare-frameworks  DeepEval vs RAGAS on the same answers + vs manual verdicts
+    python -m evals check gold|silver|prod
+                                        full check: L2 + L3 + L4 (fresh answers) + gates vs the dataset's
+                                        baselines. Options (--reuse, --set-baseline...): see evals/check.py
+    python -m evals prod                shortcut for  check prod  (production drift monitoring)
 
 Examples (from backend/, venv active):
     python -m evals l2                  L2 retrieval on gold
@@ -46,6 +50,9 @@ def main(argv: list[str]) -> int:
         from evals.judge_config import print_judges
         print_judges()
         return 0
+    if argv and argv[0].lower() in ("check", "prod"):
+        from evals.check import main as check_main
+        return check_main(argv[1:] if argv[0].lower() == "check" else ["prod", *argv[1:]])
     if argv and argv[0].lower() == "compare-frameworks":
         cmd = [sys.executable, "-m", "evals.compare_frameworks", *argv[1:]]
         print(f"> python {' '.join(cmd[1:])}\n", flush=True)

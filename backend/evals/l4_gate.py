@@ -144,8 +144,9 @@ def cmd_snapshot(args) -> int:
     if "judge_config" not in scores:
         sys.exit(f"{args.scores} has no judge_config (scored by an older version): rescore it")
     snap = snapshot(scores)
-    out = Path(args.out) if args.out else BASELINES_DIR / (
-        "l4_silver.json" if "silver" in Path(args.scores).parent.name else "l4_gold.json")
+    folder = Path(args.scores).parent.name
+    name = "prod" if folder == "production_test_cases" else "silver" if "silver" in folder else "gold"
+    out = Path(args.out) if args.out else BASELINES_DIR / f"l4_{name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(snap, indent=2) + "\n", encoding="utf-8")
     errors, attempted = error_rate(snap)

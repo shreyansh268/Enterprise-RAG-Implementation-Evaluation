@@ -1,0 +1,96 @@
+# Production drift monitoring: L2 + L3 + L4 on the production set (30 cases) against the baselines
+# in backend/evals/baselines/prod.json + l4_prod.json. Manual trigger only (Actions -> this workflow ->
+# Run workflow). Drift happens WITHOUT a code change, so run it after provider/model, document or index
+# changes, or regularly by hand. It's the same single command as locally:  python -m evals prod
+#
+# The repo is public: Actions logs and artifacts can be read by anyone. The cases come from a secret,
+# pytest output (questions, answers) goes to a file that is never printed or uploaded, and only the
+# gate reports (metric numbers + case ids) reach the log and the job summary.
+#
+# Secrets: HF_TOKEN, PINECONE_API_KEY (as in the other pipelines) and
+#   EVAL_PROD_CASES_GZB64   gzip + base64 of data/eval/production_test_cases.csv
+#                           (gzip -9c data/eval/production_test_cases.csv | base64 -w0)
+# See docs/testing/production-drift-monitoring.md.
+
+name: Production drift monitoring (L2 + L3 + L4)
+
+on:
+  workflow_dispatch:   # manual only. For scheduled monitoring add:  schedule: [{cron: "30 3 * * *"}]
+
+concurrency:
+  group: prod-drift
+  cancel-in-progress: false   # judge runs are expensive: never throw one away half-done
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: prod L2 + L3 + L4 vs baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      CASES_GZB64: ${{ secrets.EVAL_PROD_CASES_GZB64 }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      # runner.temp isn't available in a job-level env, so the scratch folders are set here
+      - name: Scratch folders for runs and answers
+        run: |
+          echo "EVAL_RUNS_DIR=$RUNNER_TEMP/runs" >> "$GITHUB_ENV"
+          echo "EVAL_ANSWERS_DIR=$RUNNER_TEMP/answers" >> "$GITHUB_ENV"
+
+      - name: Check secrets and baselines
+        run: |
+          missing=""
+          [ -n "$HF_TOKEN" ] || missing="$missing HF_TOKEN"
+          [ -n "$PINECONE_API_KEY" ] || missing="$missing PINECONE_API_KEY"
+          [ -n "$CASES_GZB64" ] || missing="$missing EVAL_PROD_CASES_GZB64"
+          if [ -n "$missing" ]; then
+            echo "::error::missing repository secrets:$missing (see docs/testing/production-drift-monitoring.md)"
+            exit 1
+          fi
+          for f in evals/baselines/prod.json evals/baselines/l4_prod.json; do
+            [ -f "$f" ] || { echo "::error::no baseline $f: run  python -m evals prod --set-baseline  and commit it"; exit 1; }
+          done
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore production cases from secret
+        run: |
+          mkdir -p ../data/eval
+          echo "$CASES_GZB64" | base64 -d | gunzip > ../data/eval/production_test_cases.csv
+
+      - name: Run L2 + L3 + L4 and compare with the baselines
+        run: python -m evals prod --quiet --summary-md "$GITHUB_STEP_SUMMARY"
+
+      - name: Candidate baselines (numbers + case ids only)
+        if: always()
+        run: |
+          run=$(find "$EVAL_RUNS_DIR" -name 'run_*.json' | sort | tail -n 1)
+          scores=$(find ../data/eval/l4/production_test_cases -name 'scores_*.json' 2>/dev/null | sort | tail -n 1)
+          mkdir -p "$RUNNER_TEMP/candidates"
+          [ -n "$run" ] && python -m evals.ci_gate snapshot "$run" "$RUNNER_TEMP/candidates/prod.json" > /dev/null
+          [ -n "$scores" ] && python -m evals.l4_gate snapshot "$scores" "$RUNNER_TEMP/candidates/l4_prod.json" > /dev/null
+          ls "$RUNNER_TEMP/candidates"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-prod-baselines
+          path: ${{ runner.temp }}/candidates/
+          if-no-files-found: ignore
+          retention-days: 30

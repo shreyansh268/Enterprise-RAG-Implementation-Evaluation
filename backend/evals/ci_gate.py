@@ -38,7 +38,8 @@ from evals.runs import CONFIG_FIELDS, per_case_checks
 
 BASELINES_DIR = Path(__file__).resolve().parent / "baselines"
 RUNS_ROOT = REPO_ROOT / "data" / "eval" / "runs"
-RUN_FOLDERS = {"gold": RUNS_ROOT, "silver": RUNS_ROOT / "silver_test_cases"}
+RUN_FOLDERS = {"gold": RUNS_ROOT, "silver": RUNS_ROOT / "silver_test_cases",
+               "prod": RUNS_ROOT / "production_test_cases"}
 
 L3_CHECKS = ("refusal", "facts", "citations")
 L3_TOLERANCE = 0.05   # or one case, whichever is more. gold (19-25 cases): 1 flip passes, 2 fail.

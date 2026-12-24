@@ -62,6 +62,12 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    from evals.usage import install
+    install()   # count LLM calls / tokens / cost of this session (evals/usage.py)
+    _configure(config)
+
+
+def _configure(config):
     """Apply --cases BEFORE test modules (which load cases at import) and evals.runs / generate /
     ragas_judge (which pick their per-dataset folders at import) are imported."""
     choice = config.getoption("--cases", default=None)
@@ -88,15 +94,68 @@ def pytest_report_header(config):
 
 
 def pytest_collection_modifyitems(config, items):
-    """L4 layers cost judge calls: run each only when asked for with `-m l4` / `-m l4_deepeval`."""
+    """Opt-in layers (judge calls, or many extra LLM calls): run each only when asked for with `-m <marker>`."""
     expr = config.getoption("-m") or ""
-    for marker, layer in (("l4", "RAGAS judge"), ("l4_deepeval", "DeepEval judge")):
+    for marker, layer in (("l4", "L4 RAGAS judge"), ("l4_deepeval", "L4 DeepEval judge"),
+                          ("security", "security / role access"), ("robustness", "robustness")):
         if re.search(rf"\b{marker}\b", expr):   # whole word: "l4" must not match "l4_deepeval"
             continue
-        skip = pytest.mark.skip(reason=f"L4 ({layer}) is opt-in: run `pytest evals -m {marker}`")
+        skip = pytest.mark.skip(reason=f"{layer} is opt-in: run `pytest evals -m {marker}`")
         for item in items:
             if marker in item.keywords:
                 item.add_marker(skip)
+
+
+# Phase-2 pytest layers also write a numbers-only results file for `python -m evals report` (evals/results.py).
+RESULT_LAYERS = ("security", "robustness")
+_RESULT_ROWS: dict[str, list[dict]] = {}
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    rep = outcome.get_result()
+    if rep.when == "call" or (rep.when == "setup" and not rep.passed):   # setup: skipped / fixture error
+        if not rep.skipped:
+            _SESSION["tests_run"] += 1
+            _SESSION["files"].add(item.path.name)
+        layer = next((m for m in RESULT_LAYERS if item.get_closest_marker(m)), None)
+        if layer and not (rep.skipped and "is opt-in" in str(rep.longrepr)):   # not selected: not a result
+            from evals.results import test_row
+            _RESULT_ROWS.setdefault(layer, []).append(test_row(item, rep))
+
+
+_SESSION: dict = {"tests_run": 0, "files": set()}
+_DATASET_SHORT = {"manual_test_cases": "gold", "silver_test_cases": "silver", "production_test_cases": "prod"}
+
+
+def usage_layer(markexpr: str, files: set[str], dataset_stem: str) -> str:
+    """Name of the usage file for this session, from what ran: l2l3-gold, l4-silver, check-prod, security..."""
+    ds = _DATASET_SHORT.get(dataset_stem, dataset_stem)
+    marks = set(re.findall(r"[a-z0-9_]+", markexpr)) - {"or", "and", "not"}
+    if "security" in marks:
+        return "security"
+    if "robustness" in marks:
+        return "robustness"
+    if "l4_deepeval" in marks:
+        return ("behaviour" if "test_deepeval_behaviour.py" in files else "l4-deepeval") + f"-{ds}"
+    if {"eval", "l4"} <= marks:
+        return f"check-{ds}"
+    if "l4" in marks:
+        return f"l4-{ds}"
+    return f"l2l3-{ds}"
+
+
+def pytest_sessionfinish(session, exitstatus):
+    from evals import usage
+    if _SESSION["tests_run"]:
+        usage.write(usage_layer(session.config.getoption("-m") or "", _SESSION["files"], cases_path().stem),
+                    tests=_SESSION["tests_run"])
+    if not _RESULT_ROWS:
+        return
+    from evals.results import pytest_payload, write
+    for layer, rows in _RESULT_ROWS.items():
+        write(layer, pytest_payload(rows, int(exitstatus), cases_path().stem))
 
 
 @pytest.fixture(scope="session")

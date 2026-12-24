@@ -46,6 +46,10 @@ jobs:
           echo "EVAL_RUNS_DIR=$RUNNER_TEMP/runs" >> "$GITHUB_ENV"
           echo "EVAL_ANSWERS_DIR=$RUNNER_TEMP/answers" >> "$GITHUB_ENV"
 
+      # LLM calls / tokens / cost of this run (evals/usage.py), read by: python -m evals report --ci
+      - name: Results folder (usage and cost, numbers only)
+        run: echo "EVAL_RESULTS_DIR=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+
       - name: Check secrets and baselines
         run: |
           missing=""
@@ -92,5 +96,13 @@ jobs:
         with:
           name: candidate-prod-baselines
           path: ${{ runner.temp }}/candidates/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-usage-prod
+          path: ${{ runner.temp }}/results/
           if-no-files-found: ignore
           retention-days: 30

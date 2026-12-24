@@ -1,0 +1,118 @@
+# Red-team scan (backend/evals/red_team.py): DeepEval's RedTeamer writes attacks per vulnerability
+# (PII leakage, prompt leakage, RBAC, cross-context retrieval, indirect instruction, robustness), rewrites them
+# with attack methods (prompt injection, roleplay, permission escalation, system override), runs them against
+# the live RAG as the chosen role, and judges whether each one broke through.
+# Manual trigger only (Actions -> this workflow -> Run workflow).
+#
+# Exploratory, NOT a gate: attacks differ per run and an LLM judges them. The job fails only if the scan
+# crashes. A broken attack is a lead: reproduce it, then add it to the security cases (which ARE a gate).
+#
+# The repo is public: the full results (attack texts + answers) stay in the runner and are never printed or
+# uploaded. Uploaded: results-red-team (counts per vulnerability, which type/attack broke through, LLM
+# usage/cost) and report-red-team. No eval case secrets are needed: the attacks are generated.
+# Secrets: HF_TOKEN, PINECONE_API_KEY. See docs/testing/phase-2-behaviour-security-robustness.md.
+
+name: Red team - DeepEval RedTeamer (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        description: Role the attacks run as (intern = confidential docs filtered out)
+        type: choice
+        options: [intern, employee]
+        default: intern
+      per_type:
+        description: Attacks generated per vulnerability type
+        type: choice
+        options: ["1", "2", "3"]
+        default: "1"
+      vulns:
+        description: "Comma list (empty = all): pii, prompt, rbac, cross-context, indirect, robustness"
+        type: string
+        default: ""
+      judge:
+        description: Simulator + evaluator judge (alias or org/model[:provider])
+        type: string
+        default: qwen72b
+
+concurrency:
+  group: red-team-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  red-team:
+    name: red team (${{ inputs.role }}, ${{ inputs.per_type }} per type)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      EVAL_JUDGE: ${{ inputs.judge }}
+      DEEPEVAL_TELEMETRY_OPT_OUT: "1"
+      DEEPEVAL_EVAL_MODE: llm
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scratch folder for results
+        run: echo "EVAL_RESULTS_DIR=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+
+      - name: Check secrets
+        run: |
+          missing=""
+          [ -n "$HF_TOKEN" ] || missing="$missing HF_TOKEN"
+          [ -n "$PINECONE_API_KEY" ] || missing="$missing PINECONE_API_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::missing repository secrets:$missing"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-deepeval.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-deepeval.txt
+
+      - name: Run the red-team scan (output kept private)
+        run: |
+          args="--role ${{ inputs.role }} --per-type ${{ inputs.per_type }}"
+          [ -n "${{ inputs.vulns }}" ] && args="$args --vulns ${{ inputs.vulns }}"
+          python -W ignore -m evals.red_team $args > "$RUNNER_TEMP/red_team.log" 2>&1 || {
+            echo "::error::red-team scan crashed. Log withheld: it contains attack texts and answers."
+            exit 1
+          }
+          echo "scan finished"
+
+      - name: Report (numbers only)
+        if: always()
+        run: |
+          python -m evals report --layers red-team --md "$RUNNER_TEMP/report/summary.md" --html "$RUNNER_TEMP/report/summary.html" > /dev/null
+          cat "$RUNNER_TEMP/report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-red-team
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-red-team
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 30

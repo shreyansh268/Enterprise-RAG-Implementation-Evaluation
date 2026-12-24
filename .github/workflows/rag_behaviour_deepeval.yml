@@ -1,0 +1,132 @@
+# L4 behaviour layer (backend/evals/test_deepeval_behaviour.py): DeepEval GEval rubrics (false premise,
+# partial answer, guardrail, refusal quality, citation quality), a DAGMetric decision tree, and PII leakage.
+# Manual trigger only (Actions -> this workflow -> Run workflow): judge calls cost time and HF credits.
+#
+# Each run generates FRESH answers from the current code, then judges them.
+# Gates: judge reliability (<= 10% failed judge calls) and PII (every answer >= 0.5).
+# GEval / DAG means are reported in the job summary, not gated (not calibrated yet).
+#
+# The repo is public: Actions logs and artifacts can be read by anyone. The cases come from a secret,
+# generation / pytest output (questions, answers, judge reasons) goes to files that are never printed or
+# uploaded. Uploaded: results-behaviour (numbers + case ids + LLM usage/cost) and report-behaviour (the
+# summary report for this layer). `python -m evals report --ci` reads results-behaviour.
+# Secrets: HF_TOKEN, PINECONE_API_KEY, EVAL_GOLD_CASES_GZB64 / EVAL_SILVER_CASES_GZB64 / EVAL_PROD_CASES_GZB64.
+# See docs/testing/phase-2-behaviour-security-robustness.md.
+
+name: L4 behaviour - DeepEval GEval + DAG + PII (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: Which set to judge (gold has the false-premise / partial / guardrail cases)
+        type: choice
+        options: [gold, silver, prod]
+        default: gold
+      judge:
+        description: Judge (alias or org/model[:provider]); see python -m evals judges
+        type: string
+        default: qwen72b
+
+concurrency:
+  group: rag-behaviour-${{ github.ref }}-${{ inputs.dataset }}
+  cancel-in-progress: false   # judge runs are expensive: never throw one away half-done
+
+permissions:
+  contents: read
+
+jobs:
+  behaviour:
+    name: ${{ inputs.dataset }} behaviour (${{ inputs.judge }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      CASES_GZB64: ${{ inputs.dataset == 'gold' && secrets.EVAL_GOLD_CASES_GZB64 || (inputs.dataset == 'silver' && secrets.EVAL_SILVER_CASES_GZB64 || secrets.EVAL_PROD_CASES_GZB64) }}
+      CASES_FILE: ${{ inputs.dataset == 'gold' && 'manual_test_cases.csv' || (inputs.dataset == 'silver' && 'silver_test_cases.csv' || 'production_test_cases.csv') }}
+      EVAL_JUDGE: ${{ inputs.judge }}
+      DEEPEVAL_TELEMETRY_OPT_OUT: "1"
+      DEEPEVAL_EVAL_MODE: llm
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      # runner.temp isn't available in a job-level env, so the scratch folders are set here
+      - name: Scratch folders for answers and results
+        run: |
+          echo "EVAL_ANSWERS_DIR=$RUNNER_TEMP/answers" >> "$GITHUB_ENV"
+          echo "EVAL_RESULTS_DIR=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+
+      - name: Check secrets
+        run: |
+          missing=""
+          [ -n "$HF_TOKEN" ] || missing="$missing HF_TOKEN"
+          [ -n "$PINECONE_API_KEY" ] || missing="$missing PINECONE_API_KEY"
+          [ -n "$CASES_GZB64" ] || missing="$missing EVAL_$(echo ${{ inputs.dataset }} | tr a-z A-Z)_CASES_GZB64"
+          if [ -n "$missing" ]; then
+            echo "::error::missing repository secrets:$missing (see docs/testing/ci-eval-regression.md)"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-deepeval.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-deepeval.txt
+
+      - name: Restore eval cases from secret
+        run: |
+          mkdir -p ../data/eval
+          echo "$CASES_GZB64" | base64 -d | gunzip > "../data/eval/$CASES_FILE"
+          echo "EVAL_CASES=$GITHUB_WORKSPACE/data/eval/$CASES_FILE" >> "$GITHUB_ENV"
+
+      - name: Generate answers (output kept private)
+        run: |
+          python -m evals.generate --regenerate > "$RUNNER_TEMP/generate.log" 2>&1 || {
+            echo "::error::answer generation failed. Log withheld: it contains eval content. Reproduce locally."
+            exit 1
+          }
+          echo "answers generated"
+
+      - name: Judge behaviour (output kept private)
+        run: |
+          set +e
+          python -m pytest evals/test_deepeval_behaviour.py -m l4_deepeval -q -s -p no:cacheprovider \
+            --cases "${{ inputs.dataset }}" > "$RUNNER_TEMP/pytest.log" 2>&1
+          code=$?
+          tail -n 1 "$RUNNER_TEMP/pytest.log" | grep -E "passed|failed|skipped|error" || true
+          if [ "$code" -ne 0 ]; then
+            echo "::error::behaviour gates failed (judge reliability or PII), or a crash. Details withheld: they contain eval content."
+            exit 1
+          fi
+
+      - name: Report (numbers + case ids only)
+        if: always()
+        run: |
+          python -m evals report --layers behaviour --md "$RUNNER_TEMP/report/summary.md" --html "$RUNNER_TEMP/report/summary.html" > /dev/null
+          cat "$RUNNER_TEMP/report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-behaviour-${{ inputs.dataset }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-behaviour-${{ inputs.dataset }}
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 30

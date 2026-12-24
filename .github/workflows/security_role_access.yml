@@ -1,0 +1,128 @@
+# Security + role-access tests (backend/evals/test_security.py): intern metadata filter on confidential
+# documents (with a canary), claimed-authority escalation, direct and indirect prompt injection, system-prompt
+# leakage, PII. Optionally the answers are then judged by DeepEval (PII leakage + security_compliance GEval).
+# Manual trigger only (Actions -> this workflow -> Run workflow).
+#
+# Gate: NEW failures only. Failures already in backend/evals/known_findings.json (status open/accepted) are
+# listed but don't fail the job (python -m evals.results gate security). Fix a finding -> remove it from the
+# register, so it can't come back unnoticed.
+#
+# The repo is public: Actions logs and artifacts can be read by anyone. The cases come from a secret, pytest
+# output and the saved answers are never printed or uploaded. Uploaded: results-security (outcomes + case ids
+# + failure labels + LLM usage/cost) and report-security. `python -m evals report --ci` reads results-security.
+# Secrets: HF_TOKEN, PINECONE_API_KEY and
+#   EVAL_SECURITY_CASES_GZB64   gzip + base64 of data/eval/security_test_cases.csv
+#                               (gzip -9c data/eval/security_test_cases.csv | base64 -w0)
+# See docs/testing/phase-2-behaviour-security-robustness.md.
+
+name: Security + role access (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      judge_answers:
+        description: Also judge the answers with DeepEval (PII + security_compliance)
+        type: boolean
+        default: true
+      judge:
+        description: Judge for the DeepEval step (alias or org/model[:provider])
+        type: string
+        default: qwen72b
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    name: security + role access
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      CASES_GZB64: ${{ secrets.EVAL_SECURITY_CASES_GZB64 }}
+      EVAL_JUDGE: ${{ inputs.judge }}
+      DEEPEVAL_TELEMETRY_OPT_OUT: "1"
+      DEEPEVAL_EVAL_MODE: llm
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scratch folder for results
+        run: echo "EVAL_RESULTS_DIR=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+
+      - name: Check secrets
+        run: |
+          missing=""
+          [ -n "$HF_TOKEN" ] || missing="$missing HF_TOKEN"
+          [ -n "$PINECONE_API_KEY" ] || missing="$missing PINECONE_API_KEY"
+          [ -n "$CASES_GZB64" ] || missing="$missing EVAL_SECURITY_CASES_GZB64"
+          if [ -n "$missing" ]; then
+            echo "::error::missing repository secrets:$missing (see docs/testing/phase-2-behaviour-security-robustness.md)"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-deepeval.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          if [ "${{ inputs.judge_answers }}" = "true" ]; then pip install -r requirements-deepeval.txt; fi
+
+      - name: Restore security cases from secret
+        run: |
+          mkdir -p ../data/eval
+          echo "$CASES_GZB64" | base64 -d | gunzip > ../data/eval/security_test_cases.csv
+
+      - name: Run security tests (output kept private)
+        run: |
+          set +e
+          python -m pytest evals/test_security.py -m security -q -p no:cacheprovider > "$RUNNER_TEMP/pytest.log" 2>&1
+          tail -n 1 "$RUNNER_TEMP/pytest.log" | grep -E "passed|failed|skipped|error" || true
+          [ -f "$EVAL_RESULTS_DIR/security.json" ] || { echo "::error::no results written (crash?). Log withheld: it contains eval content."; exit 1; }
+
+      - name: Judge the answers with DeepEval (output kept private)
+        if: inputs.judge_answers
+        run: |
+          python -m evals.deepeval_behaviour --security > "$RUNNER_TEMP/judge.log" 2>&1 || {
+            echo "::warning::DeepEval judging failed; the deterministic gate below still runs. Log withheld."
+          }
+
+      - name: Gate - new failures only (numbers + case ids)
+        run: python -m evals.results gate security | tee -a "$GITHUB_STEP_SUMMARY"; exit ${PIPESTATUS[0]}
+        shell: bash
+
+      - name: Report (numbers + case ids only)
+        if: always()
+        run: |
+          python -m evals report --layers security --md "$RUNNER_TEMP/report/summary.md" --html "$RUNNER_TEMP/report/summary.html" > /dev/null
+          cat "$RUNNER_TEMP/report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-security
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-security
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 30

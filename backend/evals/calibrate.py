@@ -26,7 +26,7 @@ from pathlib import Path
 
 from app.config import REPO_ROOT
 from evals.generate import latest_path, read_answers
-from evals.ragas_judge import scores_path
+from evals.ragas_judge import JUDGE, scores_path
 
 VERDICTS = REPO_ROOT / "data" / "eval" / "manual_verdicts.csv"
 SAME_ANSWER = 0.85  # text similarity at/above which two answers count as "the same answer"
@@ -60,20 +60,11 @@ def agreement(pairs: list[tuple[bool, float]], t: float) -> tuple[int, int, list
     return len(agree), len(pairs), [(m, s) for m, s in pairs if (s >= t) != m]
 
 
-def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--verdicts", type=Path, default=VERDICTS)
-    ap.add_argument("--threshold", type=float, default=0.7, help="judge score counted as PASS at/above this")
-    args = ap.parse_args()
-
-    answers_file = latest_path()
-    sp = scores_path(answers_file)
+def comparable_pairs(answers_file: Path, sp: Path, verdicts_path: Path):
+    """-> (table rows, grounded pairs, correct pairs); a pair = (manual verdict, judge score, case id)."""
     scores = {r["id"]: r for r in json.loads(sp.read_text(encoding="utf-8"))["rows"]}
     answers = {r["id"]: r for r in read_answers(answers_file)}
-    verdicts = load_verdicts(args.verdicts)
-    print(f"answers: {answers_file.name}\nscores:  {sp.name}\nverdicts: {args.verdicts.name}\n")
-
+    verdicts = load_verdicts(verdicts_path)
     rows, grounded_pairs, correct_pairs = [], [], []
     for cid in sorted(verdicts):
         v, a, s = verdicts[cid], answers.get(cid), scores.get(cid)
@@ -88,6 +79,38 @@ def main() -> None:
         if same and fc is not None and c is not None:
             correct_pairs.append((c, fc, cid))
         rows.append((cid, v.get("Status", ""), g, c, f, fc, sim, same))
+    return rows, grounded_pairs, correct_pairs
+
+
+def judge_agreement(threshold: float = 0.7, verdicts_path: Path = VERDICTS) -> dict | None:
+    """Agreement of the current L4 judge with the manual verdicts on the latest answers (for the report).
+    None when there are no verdicts, answers or scores on this machine."""
+    answers_file = latest_path()
+    if not answers_file or not verdicts_path.exists():
+        return None
+    sp = scores_path(answers_file)
+    if not sp.exists():
+        return None
+    _, grounded, correct = comparable_pairs(answers_file, sp, verdicts_path)
+    pairs = [(m, s) for m, s, _ in grounded + correct]
+    if not pairs:
+        return None
+    ok, n, _ = agreement(pairs, threshold)
+    return {"agree": ok, "pairs": n, "rate": ok / n, "threshold": threshold, "judge": JUDGE.model,
+            "grounded_pairs": len(grounded), "correct_pairs": len(correct)}
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--verdicts", type=Path, default=VERDICTS)
+    ap.add_argument("--threshold", type=float, default=0.7, help="judge score counted as PASS at/above this")
+    args = ap.parse_args()
+
+    answers_file = latest_path()
+    sp = scores_path(answers_file)
+    print(f"answers: {answers_file.name}\nscores:  {sp.name}\nverdicts: {args.verdicts.name}\n")
+    rows, grounded_pairs, correct_pairs = comparable_pairs(answers_file, sp, args.verdicts)
 
     fmt = lambda x: "-" if x is None else (("T" if x else "F") if isinstance(x, bool) else f"{x:.2f}")
     print(f"{'case':<6}{'manual':<11}{'Grounded':>9}{'faith':>7}{'Correct':>9}{'fact_corr':>10}{'same answer?':>14}")

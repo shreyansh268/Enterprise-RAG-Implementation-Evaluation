@@ -104,7 +104,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--regenerate", action="store_true", help="generate a fresh answers file")
     args = ap.parse_args()
+    from evals import usage
+    from evals.dataset import cases_path
+    usage.install()
     path, records = load_or_generate(args.regenerate)
+    short = {"manual_test_cases": "gold", "silver_test_cases": "silver", "production_test_cases": "prod"}
+    usage.write(f"generate-{short.get(cases_path().stem, cases_path().stem)}", tests=len(records))
     print(f"{len(records)} answers in {path}")
 
 

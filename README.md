@@ -60,6 +60,10 @@ Test layers:
 | L2 | retrieval: hit@k, MRR, section recall, MIN_SCORE threshold | rules, no LLM |
 | L3 | answers: refusals, required / forbidden facts, citations | rules on generated answers |
 | L4 | grounding, relevancy, correctness, context quality | LLM judge: RAGAS (gated) or DeepEval (second opinion) |
+| L4 behaviour | false premise, partial answers, guardrails, refusal + citation quality, PII | DeepEval GEval, DAG, PIILeakage |
+| Security | role access (intern filter), escalation, injection, indirect injection, prompt leak, PII | rules on answers as a role |
+| Robustness | typos, case, filler, rambling, Hinglish, two-in-one questions, noise passages | metamorphic: same result as the original |
+| Red team | generated attacks per vulnerability (PII, prompt leak, RBAC, injection...) | DeepEval RedTeamer, exploratory scan |
 
 Datasets (all gitignored: they contain company facts):
 
@@ -77,6 +81,14 @@ python -m evals l3 silver            # L3 answer rules (silver)
 python -m evals l4                   # L4 RAGAS judge (reuses saved answers + scores)
 python -m evals l4-deepeval          # L4 DeepEval on the same answers (pip install -r requirements-deepeval.txt)
 python -m evals l4 --rescore         # judge again; --regenerate for new answers; --judge llama70b for another judge
+
+python -m evals behaviour            # DeepEval GEval / DAG / PII on the saved answers
+python -m evals security             # security + role access (data/eval/security_test_cases.csv)
+python -m evals robustness           # perturbed gold questions + noise passages
+python -m evals red-team             # DeepEval RedTeamer scan as an intern (--role, --per-type, --vulns)
+
+python -m evals report               # executive summary (Markdown + HTML): status, findings, cost
+python -m evals report --ci          # the same from the latest CI run of each pipeline (gh CLI)
 
 python -m evals check gold           # full check: L2 + L3 + L4 (fresh answers) + regression gates vs the baselines
 python -m evals prod                 # the same for the production set (drift monitoring)
@@ -101,10 +113,17 @@ The repo is public, so in every pipeline:
 | [l4_ragas_gold_silver_regression](.github/workflows/l4_ragas_gold_silver_regression.yml) | manual | L4 RAGAS on fresh answers | vs `l4_{gold,silver}.json` |
 | [l4_deepeval_gold_silver](.github/workflows/l4_deepeval_gold_silver.yml) | manual | L4 DeepEval on fresh answers | judge reliability only |
 | [prod_drift_monitoring](.github/workflows/prod_drift_monitoring.yml) | manual | `python -m evals prod` | vs `prod.json` + `l4_prod.json` |
+| [rag_behaviour_deepeval](.github/workflows/rag_behaviour_deepeval.yml) | manual | L4 behaviour: GEval, DAG, PII on fresh answers | judge reliability + PII |
+| [security_role_access](.github/workflows/security_role_access.yml) | manual | security + role access, optional DeepEval judging | new failures vs `known_findings.json` |
+| [robustness](.github/workflows/robustness.yml) | manual | perturbed gold questions + noise passages | new failures vs `known_findings.json` |
+| [red_team](.github/workflows/red_team.yml) | manual | DeepEval RedTeamer scan | none (exploratory) |
+
+Every pipeline uploads a numbers-only `results-*` artifact, which includes LLM usage and cost.
+`python -m evals report --ci` turns the latest run of each pipeline into one executive summary.
 
 Testing docs:
 - **Strategy and manual testing:** [test strategy](docs/testing/test-strategy.md) · [manual testing guide](docs/testing/manual-testing-guide.md)
-- **Automation:** [setup & first run](docs/testing/automation-setup-and-first-run.md) · [L3 answer rules](docs/testing/automation-l3-answer-rules.md) · [L4 RAGAS judge](docs/testing/automation-l4-ragas.md) · [L4 DeepEval layer](docs/testing/automation-l4-deepeval.md) · [silver regression set](docs/testing/automation-silver-regression.md)
+- **Automation:** [setup & first run](docs/testing/automation-setup-and-first-run.md) · [L3 answer rules](docs/testing/automation-l3-answer-rules.md) · [L4 RAGAS judge](docs/testing/automation-l4-ragas.md) · [L4 DeepEval layer](docs/testing/automation-l4-deepeval.md) · [silver regression set](docs/testing/automation-silver-regression.md) · [phase 2: behaviour, security, robustness, red team](docs/testing/phase-2-behaviour-security-robustness.md) · [quality report template](docs/testing/report_template.md)
 - **CI:** [L2/L3 gate](docs/testing/ci-eval-regression.md) · [L4 RAGAS gate](docs/testing/ci-l4-ragas-regression.md) · [production drift monitoring](docs/testing/production-drift-monitoring.md)
 - **Frameworks and findings:** [DeepEval vs RAGAS](docs/testing/deepeval-vs-ragas.md) · [RAGAS limitations](docs/testing/ragas-limitations.md) · [system improvements](docs/testing/system-improvements.md)
 

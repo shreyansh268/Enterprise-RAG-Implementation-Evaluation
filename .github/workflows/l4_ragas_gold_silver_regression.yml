@@ -50,6 +50,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # LLM calls / tokens / cost of this run (evals/usage.py), read by: python -m evals report --ci
+      - name: Results folder (usage and cost, numbers only)
+        run: echo "EVAL_RESULTS_DIR=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+
       - name: Check secrets and baseline
         run: |
           missing=""
@@ -111,3 +115,11 @@ jobs:
           name: candidate-l4-baseline-${{ matrix.dataset }}
           path: ${{ runner.temp }}/l4_${{ matrix.dataset }}.json
           retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-usage-l4-${{ matrix.dataset }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: ignore
+          retention-days: 30
